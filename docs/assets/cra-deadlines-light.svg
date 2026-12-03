@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 260" width="960" height="260" role="img" aria-label="CRA Article 14 deadlines that cra case tracks: aware at hour 0, early warning within 24 hours, notification within 72 hours, final report no later than 14 days after a fix is available for an actively exploited vulnerability, or one month after the notification for a severe incident.">
+<style>
+  .bg { fill: #FBF8F2; stroke: #E1D8C8; }
+  .box { fill: none; stroke: #CFC4B1; stroke-dasharray: 3 3; }
+  .mc { font: 600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #C8643F; }
+  .card { fill: #FFFFFF; stroke: #E1D8C8; }
+  .hot { fill: #F2D9CC; stroke: #C8643F; }
+  .t { font: 500 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1E1B17; }
+  .h { font: 600 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #6E675D; letter-spacing: .08em; text-transform: uppercase; }
+  .s { font: 400 11.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #6E675D; }
+  .m { font: 500 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1E1B17; }
+  .ma { font: 600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #C8643F; }
+  .q { font: italic 400 14px 'Iowan Old Style', 'Palatino Linotype', Georgia, serif; fill: #6E675D; }
+  .title { font: 600 15px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1E1B17; }
+  .rail { stroke: #CFC4B1; stroke-width: 1.5; fill: none; }
+  .arrow { fill: #CFC4B1; }
+  .acc { stroke: #C8643F; stroke-width: 1.5; fill: none; stroke-dasharray: 4 4; }
+  .acchead { fill: #C8643F; }
+  .dot-r { fill: #9A2E2E; } .dot-a { fill: #C4922A; } .dot-g { fill: #4F7A5A; }
+  .bar { fill: #C8643F; }
+  .barsoft { fill: #F2D9CC; }
+</style>
+<rect class="bg" x="0.5" y="0.5" width="959" height="259" rx="14"/>
+<text class="h" x="28" y="40">sbom-audit cra case  ·  Art. 14 reporting deadlines, computed and tracked</text>
+<line class="rail" x1="60" y1="118" x2="420" y2="118"/>
+<line class="rail" x1="420" y1="118" x2="900" y2="118" stroke-dasharray="5 5"/>
+<text class="s" x="590" y="110" text-anchor="middle">not to scale</text>
+<circle class="dot-g" cx="60" cy="118" r="7"/>
+<text class="title" x="60" y="80" text-anchor="middle">aware</text>
+<text class="s" x="60" y="98" text-anchor="middle">hour 0</text>
+<text class="s" x="60" y="148" text-anchor="middle">cra case open</text>
+<circle class="bar" cx="230" cy="118" r="7"/>
+<text class="title" x="230" y="80" text-anchor="middle">early warning</text>
+<text class="ma" x="230" y="98" text-anchor="middle">within 24 h</text>
+<text class="s" x="230" y="148" text-anchor="middle">Art. 14(2)(a), (4)(a)</text>
+<circle class="bar" cx="420" cy="118" r="7"/>
+<text class="title" x="420" y="80" text-anchor="middle">notification</text>
+<text class="ma" x="420" y="98" text-anchor="middle">within 72 h</text>
+<text class="s" x="420" y="148" text-anchor="middle">Art. 14(2)(b), (4)(b)</text>
+<circle class="bar" cx="760" cy="118" r="7"/>
+<text class="title" x="760" y="80" text-anchor="middle">final report</text>
+<text class="ma" x="760" y="98" text-anchor="middle">14 days after the fix</text>
+<text class="s" x="760" y="148" text-anchor="middle">exploited vulnerability, Art. 14(2)(c)</text>
+<text class="s" x="760" y="165" text-anchor="middle">severe incident: 1 month after the notification, (4)(c)</text>
+<rect class="barsoft" x="580" y="184" width="350" height="36" rx="6"/>
+<text class="t" x="755" y="207" text-anchor="middle">a copy-paste sheet with every ENISA SRP field</text>
+<text class="t" x="60" y="202">each step: done, due, overdue or waiting, in STATUS.md and CRA.md</text>
+<text class="s" x="60" y="222">Never decides whether a case is reportable; that stays with you.</text>
+</svg>

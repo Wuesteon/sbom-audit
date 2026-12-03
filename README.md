@@ -3,23 +3,30 @@
 [![ci](https://github.com/Wuesteon/sbom-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/Wuesteon/sbom-audit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Portfolio-wide SBOMs, vulnerability audit and secrets scan for every repository you own, as a
-Claude Code plugin.**
+[![ci](https://github.com/Wuesteon/sbom-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/Wuesteon/sbom-audit/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/Wuesteon/sbom-audit?label=release)](https://github.com/Wuesteon/sbom-audit/releases)
+[![python](https://img.shields.io/badge/python-3.11%2B%2C%20stdlib%20only-blue.svg)](pyproject.toml)
+[![container](https://img.shields.io/badge/container-ghcr.io%2Fwuesteon%2Fsbom--audit-blue.svg)](https://github.com/Wuesteon/sbom-audit/pkgs/container/sbom-audit)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**Portfolio-wide SBOMs, vulnerability audit, secrets scan and EU Cyber Resilience Act evidence for
+every repository you own, as a Claude Code plugin or a plain CLI.**
 
 ```bash
 claude plugin install sbom-audit --marketplace Wuesteon/sbom-audit
 ```
 
-This adds the marketplace `wuesteon-plugins` and installs the plugin in one step. The two-step form,
-`claude plugin marketplace add Wuesteon/sbom-audit`, then
-`claude plugin install sbom-audit@wuesteon-plugins`, does the same. Requirements and a first run are
-in [Quickstart](#quickstart).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/overview-dark.svg">
+  <img alt="Your repositories, GitHub projects, Linux servers and build SBOMs go through one run (syft, osv-scanner, gitleaks, a host check), are checked against OSV.dev, CISA KEV, FIRST EPSS, endoflife.date, the package registries and optionally NVD, and land in a private security/ git repository with AUDIT.md, ISSUES.md, REPORT.html, SECRETS.md, your OpenVEX decisions and the EU CRA commands; Claude then assesses the result and the decisions carry into the next run." src="docs/assets/overview-light.svg" width="100%">
+</picture>
 
-Point it at a folder of git repositories. It builds one CycloneDX SBOM per project and branch,
-audits them all at once against OSV, CISA KEV, FIRST's EPSS scores and endoflife.date, scans every repository's history
-for leaked credentials, optionally checks your Linux servers, and then helps Claude write an
-assessment of the result in your session. Decisions are recorded as OpenVEX and kept in a private
-`security/` git repository, so the next run and the next incident start from what you already know.
+Point it at a folder of git repositories. It builds one CycloneDX SBOM per project and branch, audits
+them all at once against OSV, CISA KEV, FIRST's EPSS scores and endoflife.date, scans every
+repository's history for leaked credentials, optionally checks your Linux servers, and then helps
+Claude write an assessment of the result in your session. Decisions are recorded as OpenVEX and kept
+in a private `security/` git repository, so the next run and the next incident start from what you
+already know.
 
 Most scanners answer per repository and per concern. sbom-audit answers the questions an incident
 raises, across the whole portfolio:
@@ -30,21 +37,31 @@ raises, across the whole portfolio:
 - *Did a credential ever land in git history?*
 - *What did we decide about this finding last time?*
 
-For the EU Cyber Resilience Act it turns the same evidence into what a manufacturer has to report,
+It only reads git objects (`git archive`, never your working tree) and writes into `security/`. It
+never fixes code or opens pull requests; it hands you a prioritised work list instead.
+
+## New in 1.5: the EU Cyber Resilience Act, end to end
+
+From 11 September 2026 manufacturers report actively exploited vulnerabilities and severe incidents
+under Art. 14 of the CRA. sbom-audit turns the evidence it already holds into what you have to report,
 publish and keep, without ever calling a product compliant:
 
-- *An exploited vulnerability: when are the 24 h early warning and the 72 h notification due, and what
-  goes into each field of ENISA's reporting platform?* (`cra case`)
-- *The fix is out: where is the CSAF 2.0 advisory for `/.well-known/csaf/`?* (`csaf build`)
-- *The authority asks for the technical documentation of release 1.4: what do we hand over, and what is
-  still missing?* (`cra techdoc export`, a hashed bundle in Annex VII order)
-- *Firmware and C/C++ libraries OSV cannot see?* (opt-in NVD CPE matching)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cra-deadlines-dark.svg">
+  <img alt="cra case tracks the Art. 14 deadlines: aware at hour 0, early warning within 24 hours, notification within 72 hours, final report 14 days after a fix for an exploited vulnerability or one month after the notification for a severe incident; each step reads done, due, overdue or waiting, and a copy-paste sheet holds every ENISA SRP field." src="docs/assets/cra-deadlines-light.svg" width="100%">
+</picture>
 
-It only reads git objects (`git archive`, never your working tree) and writes into `security/`.
-Opt-in features write elsewhere only after you confirm them: a weekly launchd/systemd timer, a
-pre-commit guard in each repository's `.git/hooks`, an SSH audit key `~/.ssh/sbom-audit_ed25519`
-and, in host mode, changes to the servers you name. It never fixes code or opens pull requests; it
-hands you a prioritised work list instead.
+| Question | Command |
+|---|---|
+| An exploited vulnerability: when are the 24 h early warning and the 72 h notification due, and what goes into each field of ENISA's reporting platform? | `cra case` |
+| The fix is out: where is the CSAF 2.0 advisory for `/.well-known/csaf/`? | `csaf build` |
+| The authority asks for the technical documentation of release 1.4: what do we hand over, and what is still missing? | `cra techdoc export`, a hashed bundle in Annex VII order |
+| Which obligations have evidence, which are missing or stale? | `cra check`, `cra init` for starter documents |
+| Firmware and C/C++ libraries OSV cannot see? | opt-in NVD CPE matching |
+
+It submits nothing (ENISA's platform has no API) and never decides whether a case is reportable. Evidence
+tooling, not legal advice: [EU Cyber Resilience Act](docs/reference.md#cyber-resilience-act) in the
+reference.
 
 ## Quickstart
 
@@ -55,7 +72,7 @@ Requirements: Claude Code (or see [Without Claude Code](#without-claude-code)), 
 brew install syft osv-scanner gitleaks gh   # git is assumed
 ```
 
-Install the plugin:
+Install the plugin (the one-line command at the top does the same in one step):
 
 ```bash
 claude plugin marketplace add Wuesteon/sbom-audit
@@ -83,18 +100,19 @@ The run writes a `security/` folder next to your repositories:
 | File | Contents |
 |---|---|
 | `STATUS.md` / `status.json` | One-screen summary of the last run, with deltas since the previous one |
-| `AUDIT.md` / `audit.json` | The audit: KEV first, then CRITICAL/HIGH per project (production first) with each one's EPSS score, findings likely to be exploited by EPSS, EOL runtimes, floating tags, outdated direct dependencies |
+| `AUDIT.md` / `audit.json` | KEV first, then CRITICAL/HIGH per project (production first) with EPSS scores, end-of-life runtimes, floating image tags, outdated direct dependencies |
 | `ISSUES.md` / `issues.json` | Work list for a person or an agent: every open issue, most urgent first, with a fix target |
-| `REPORT.html` | Management report: one self-contained page that prints to A4/PDF, with the overall state, what needs action now, decisions on record, coverage, the CRA evidence mapping and, for configured products, the CRA readiness per product (English or German; [sample](evals/fixtures/security/REPORT.html)) |
+| `REPORT.html` | Management report on one self-contained page that prints to A4/PDF, English or German ([sample](evals/fixtures/security/REPORT.html)) |
 | `INVENTORY.md` / `inventory.json` | Every package, image and runtime per project and branch |
 | `SECRETS.md` / `secrets.json` | Leaked-credential findings by fingerprint, file and line, never the value |
 | `HOSTS.md` / `hosts.json` | Server audit, when enabled |
-| `RELEASES.md` / `releases.json` | Releases under audit (with `[releases]`): support period, open KEV/critical/high, runtimes reaching end of life inside the support period, advisories no longer present compared with the previous release |
-| `sbom/<project>/<branch>.cdx.json` | CycloneDX SBOMs |
-| `sbom/<project>/tags__<tag>.cdx.json` | CycloneDX SBOM per release tag under audit (with `[releases]`) |
+| `RELEASES.md` / `releases.json` | Released versions under audit, with their support period (with `[releases]`) |
+| `sbom/<project>/<branch>.cdx.json` | CycloneDX SBOMs, also one per release tag under audit |
 | `vex/<project>.openvex.json` | Your OpenVEX decisions |
-| `CRA.md` / `cra.json`, `cra/<product>/` | EU Cyber Resilience Act readiness for the projects you list as products under `[cra.products]`: per obligation, with its article reference, evidence present, missing, stale or the manufacturer's responsibility; starter documents you fill in; Art. 14 reporting cases under `cra/<product>/cases/` with their deadlines and a sheet for ENISA's reporting platform; technical documentation bundles per release under `cra/<product>/techdoc/<tag>/` (Annex VII index, copies of the evidence, `SHA256SUMS`, never overwritten). Evidence tooling, not legal advice |
-| `csaf/` | CSAF 2.0 advisories you build with `csaf build <project> <vuln-id>`, checked against the standard's mandatory tests, laid out for `/.well-known/csaf/` with hashes, `index.txt`, `changes.csv` and a `provider-metadata.json` draft; nothing is uploaded |
+| `CRA.md` / `cra.json`, `cra/<product>/` | CRA readiness per product, starter documents, Art. 14 reporting cases, technical documentation bundles per release |
+| `csaf/` | CSAF 2.0 advisories laid out for `/.well-known/csaf/`; nothing is uploaded |
+
+Every file and field: [The `security/` folder](docs/reference.md#the-security-folder) in the reference.
 
 Sample from the committed demo fixture [`evals/fixtures/security/AUDIT.md`](evals/fixtures/security/AUDIT.md):
 
@@ -146,6 +164,19 @@ repository scan found stay in the inventory, marked as not in the build SBOM. Ev
 names the imported file and says when it was not built from the scanned commit. Details:
 [Imported build SBOMs](docs/reference.md#imported-build-sboms).
 
+## Next to the tools you already use
+
+sbom-audit runs Syft, osv-scanner and gitleaks; it does not replace them, it joins their output across
+repositories, branches, releases and servers, and keeps your decisions next to it.
+
+- **Trivy, Grype, osv-scanner on their own** scan one target per call. Use them in CI on every build;
+  use sbom-audit for the question "where else is this?" across the portfolio.
+- **Dependabot and Renovate** open pull requests per repository. sbom-audit opens none: it ranks what is
+  open everywhere (KEV, production, EPSS) and leaves the fix to them or to you.
+- **Dependency-Track** is a server you feed SBOMs into. sbom-audit needs no server or database: the
+  evidence is plain Markdown and JSON in a git repository you own, and its SBOMs
+  are standard CycloneDX JSON that Dependency-Track can import.
+
 ## Skills
 
 | Skill | What it does |
@@ -187,21 +218,28 @@ with no network call.
 
 ## Privacy
 
-No source code, SBOM or secret value leaves your machine. Outbound requests go only to public
-databases (osv.dev, CISA, FIRST's EPSS file, endoflife.date, the npm/PyPI/JSR registries, api.github.com)
-and carry package names, versions or advisory ids (the CISA and EPSS lists are downloaded whole, sending nothing), plus your own git remotes and, if you enable host mode, your
-own servers. gitleaks runs locally. The evidence repository lists your open vulnerabilities, so the
-plugin refuses to push it to a public remote. In host mode your servers' installed package names and
-versions also go to osv.dev, and with `[schedule] assess = true` the weekly run starts a headless
-`claude -p` session that sends the audit results to Anthropic like any Claude Code session. Only if
-you configure `[assess]`, `assess draft` (and the scheduled assessment) sends report excerpts to the
-endpoint you name instead: the source status, summary and VEX-suppressed sections of `AUDIT.md`, the
-inventory overview and the open work list (projects, branches, packages, versions, advisories, file
-paths and lines, secret fingerprints but never secret values, no host issues unless you include them).
-`assess draft --dry-run` prints the exact request. With `[cra] check_well_known = true` (off by
-default), `cra check` fetches `/.well-known/security.txt` from each product `url` you configured. With
-`[nvd] enabled = true` (off by default), `run` asks `services.nvd.nist.gov` for the CVEs of C/C++ and
-binary components by CPE vendor and product name (no versions, no project names). Full table:
+No source code, SBOM or secret value leaves your machine.
+
+- **Always:** package names, versions or advisory ids go to public databases (osv.dev, endoflife.date,
+  the npm/PyPI/JSR registries, api.github.com); the CISA KEV list and FIRST's EPSS file are downloaded
+  whole, sending nothing. gitleaks runs locally. Your own git remotes are fetched.
+- **Host mode:** your servers are contacted, and their installed package names and versions go to osv.dev.
+- **`[schedule] assess = true`:** the weekly run starts a headless `claude -p` session that sends the
+  audit results to Anthropic like any Claude Code session.
+- **`[assess]`:** `assess draft` (and the scheduled assessment) sends report excerpts to the endpoint you
+  name instead: the source status, summary and VEX-suppressed sections of `AUDIT.md`, the inventory
+  overview and the open work list (projects, branches, packages, versions, advisories, file paths and
+  lines, secret fingerprints but never secret values, no host issues unless you include them).
+  `assess draft --dry-run` prints the exact request.
+- **`[cra] check_well_known = true`** (off by default): `cra check` fetches `/.well-known/security.txt`
+  from each product `url` you configured.
+- **`[nvd] enabled = true`** (off by default): `run` asks `services.nvd.nist.gov` for the CVEs of C/C++
+  and binary components by CPE vendor and product name (no versions, no project names).
+
+The evidence repository lists your open vulnerabilities, so the plugin refuses to push it to a public
+remote. Opt-in features write outside `security/` only after you confirm them: a weekly launchd/systemd
+timer, a pre-commit guard in each repository's `.git/hooks`, an SSH audit key
+`~/.ssh/sbom-audit_ed25519` and, in host mode, changes to the servers you name. Full table:
 [Privacy](docs/reference.md#privacy-what-leaves-your-machine).
 
 ## Without Claude Code
