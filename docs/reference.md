@@ -729,8 +729,8 @@ an interrupt or SIGTERM kills that group (files an older version left in
 `secrets.json` and `SECRETS.md` (with rotation hints per provider and the other projects
 that use the same credential); decisions live in `secrets-decisions.toml` with the statuses
 `open`, `rotated`, `false_positive`, `test_fixture` and `accepted`. Each `run` scans new
-commits only; a rules or plugin minor change triggers a full rescan, and a decided finding
-that reappears in a new commit is reopened.
+commits only; a rules, value-shape or plugin minor change triggers a full rescan, and a
+decided finding that reappears in a new commit is reopened.
 
 **Resolve.** `/sbom-audit:secrets resolve` drafts one decision per open finding, shows the
 whole list and records it only after you confirm. For a real leak the sequence is: rotate

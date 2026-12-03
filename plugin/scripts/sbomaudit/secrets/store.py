@@ -40,7 +40,9 @@ class Decision:
 # --------------------------------------------------------------------------- hashes and incremental state
 
 def rules_hash(rules_path: Path = engine.RULES_PATH, classes_path: Path = classify.CLASSES_PATH) -> str:
-    return hashlib.sha256(Path(rules_path).read_bytes() + Path(classes_path).read_bytes()).hexdigest()[:16]
+    """The gitleaks rules, the class table and the value-shape patterns: a change to any of them forces a full rescan."""
+    shapes = "\n".join(classify.VALUE_SHAPE_PATTERNS).encode("utf-8")
+    return hashlib.sha256(Path(rules_path).read_bytes() + Path(classes_path).read_bytes() + shapes).hexdigest()[:16]
 
 
 def plugin_minor() -> str:

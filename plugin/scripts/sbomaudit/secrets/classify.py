@@ -124,6 +124,10 @@ _WORDS = re.compile(rf"{_WORD}(?:[._-]{_WORD})*")
 _DOTTED = re.compile(r"(?:[a-z][a-z0-9_-]*|[A-Z][A-Za-z]*)(?:\.(?:[a-z][a-z0-9_-]*|[A-Z][A-Za-z]*)){2,}=?")
 _VERSION = re.compile(r"v?\d{1,4}\.\d{1,4}\.\d{1,6}(?:-[0-9A-Za-z.]+)*(?:\+[0-9A-Za-z.]+)?")
 _ADVISORY = re.compile(r"[A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*-\d+(?:-\d+)*")
+# Every pattern that sets a value-shape context: part of the rules hash, so a change to one of them makes the
+# next secrets scan a full rescan and every stored finding gets its context again.
+VALUE_SHAPE_PATTERNS = tuple(p.pattern for p in (_PEM_HEADER, _PEM_FOOTER, _KEY_RUN, _KEY_MARK, _VARREF,
+                                                 _WORDS, _DOTTED, _VERSION, _ADVISORY))
 
 
 def has_key_body(secret: str) -> bool:
