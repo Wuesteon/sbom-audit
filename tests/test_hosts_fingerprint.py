@@ -254,5 +254,83 @@ class DiffTests(unittest.TestCase):
         self.assertEqual(explained, {"units": {"ssh.service": NEW_SHA}})
 
 
+def with_unit(facts, name, path="snapd-dir", sha=NEW_SHA):
+    """Add an enabled unit; by default at the path snapd writes its mount units to."""
+    facts["units"][name] = {"path": f"/etc/systemd/system/{name}" if path == "snapd-dir" else path, "sha256": sha}
+    return facts
+
+
+class SnapMountTests(unittest.TestCase):
+    """snapd adds `snap-<escaped name>-<revision>.mount` for every new revision and removes the old one."""
+
+    def test_added_and_removed_snap_mount_units_are_not_critical(self):
+        base = with_unit(clean_facts(), "snap-core22-3129.mount", sha="a" * 64)
+        cur = with_unit(clean_facts(), "snap-core22-3156.mount")
+        findings, explained = run_diff(base, cur)
+        got = by_id(findings)
+        self.assertEqual(set(got), {"change:units:+snap-core22-3156.mount", "change:units:-snap-core22-3129.mount"})
+        for f in findings:
+            self.assertEqual(f["group"], "change")
+            self.assertIs(f["critical"], False)
+            self.assertEqual(f["snap"], "core22")
+        self.assertIn("units: added snap-core22-3156.mount", got["change:units:+snap-core22-3156.mount"]["text"])
+        self.assertEqual(explained, {})   # never folded into the baseline on its own
+
+    def test_escaped_snap_name(self):
+        cur = with_unit(clean_facts(), "snap-gnome\\x2d46\\x2d2404-177.mount")
+        findings, _ = run_diff(clean_facts(), cur)
+        self.assertEqual(len(findings), 1)
+        self.assertIs(findings[0]["critical"], False)
+        self.assertEqual(findings[0]["snap"], "gnome-46-2404")
+
+    def test_local_revision(self):
+        cur = with_unit(clean_facts(), "snap-hello-x1.mount")
+        findings, _ = run_diff(clean_facts(), cur)
+        self.assertIs(findings[0]["critical"], False)
+        self.assertEqual(findings[0]["snap"], "hello")
+
+    def test_parallel_instance_key(self):
+        cur = with_unit(clean_facts(), "snap-hello_two-29.mount")
+        findings, _ = run_diff(clean_facts(), cur)
+        self.assertIs(findings[0]["critical"], False)
+        self.assertEqual(findings[0]["snap"], "hello_two")
+
+    def test_names_that_are_not_snap_revision_mounts_stay_critical(self):
+        for name in ("snap-foo.service", "snapd.service", "snap.mount", "snap-foo-bar.mount", "snap-foo-12.service",
+                     "snap-foo-12.mount.d", "snap-Foo-12.mount", "snap--12.mount", "snap-foo-12x.mount",
+                     "snap-foo-bar-12.mount", "xsnap-foo-12.mount", "snap-foo-x.mount"):
+            with self.subTest(name=name):
+                for op, base, cur in (("+", clean_facts(), with_unit(clean_facts(), name)),
+                                      ("-", with_unit(clean_facts(), name), clean_facts())):
+                    findings, _ = run_diff(base, cur)
+                    self.assertEqual([f["id"] for f in findings], [f"change:units:{op}{name}"])
+                    self.assertIs(findings[0]["critical"], True)
+                    self.assertNotIn("snap", findings[0])
+
+    def test_added_snap_mount_outside_the_snapd_unit_directory_stays_critical(self):
+        for path in ("/usr/lib/systemd/system/snap-core22-3129.mount", "/etc/systemd/system/other.mount",
+                     "/run/systemd/system/snap-core22-3129.mount", None):
+            with self.subTest(path=path):
+                cur = with_unit(clean_facts(), "snap-core22-3129.mount", path=path)
+                findings, _ = run_diff(clean_facts(), cur)
+                self.assertIs(findings[0]["critical"], True)
+                self.assertNotIn("snap", findings[0])
+
+    def test_changed_snap_mount_unit_stays_critical(self):
+        base = with_unit(clean_facts(), "snap-core22-3129.mount", sha="a" * 64)
+        cur = with_unit(clean_facts(), "snap-core22-3129.mount", sha="b" * 64)
+        findings, _ = run_diff(base, cur)
+        self.assertEqual([f["id"] for f in findings], ["change:units:~snap-core22-3129.mount"])
+        self.assertIs(findings[0]["critical"], True)
+
+    def test_normal_unit_next_to_snap_units_is_still_critical(self):
+        base = with_unit(clean_facts(), "snap-core22-3129.mount")
+        cur = with_unit(with_unit(clean_facts(), "snap-core22-3156.mount"), "backdoor.service",
+                        path="/etc/systemd/system/backdoor.service")
+        findings, _ = run_diff(base, cur)
+        self.assertEqual(sorted(f["id"] for f in findings if f["critical"]), ["change:units:+backdoor.service"])
+        self.assertEqual(len([f for f in findings if not f["critical"]]), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

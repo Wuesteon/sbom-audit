@@ -689,5 +689,98 @@ class CheckWiringTest(tc.CheckCase):
         self.assertFalse((self.out / "reports").exists())
 
 
+SNAP_DIR = "/etc/systemd/system"
+# a week of snap refreshes: 6 old revisions removed, 7 new ones added (core22 twice)
+SNAPS_BEFORE = ("snap-chromium-3593.mount", "snap-core22-3129.mount", "snap-gnome\\x2d46\\x2d2404-177.mount",
+                "snap-gnome\\x2dcore26-10.mount", "snap-mesa\\x2d2604-20.mount", "snap-snapd-25202.mount")
+SNAPS_AFTER = ("snap-chromium-3602.mount", "snap-core22-3156.mount", "snap-core22-3160.mount",
+               "snap-gnome\\x2d46\\x2d2404-180.mount", "snap-gnome\\x2dcore26-12.mount",
+               "snap-mesa\\x2d2604-22.mount", "snap-snapd-25577.mount")
+
+
+def units_with(*names, extra=""):
+    lines = "".join(f"{n}\t{SNAP_DIR}/{n}\t{format(i + 1, 'x') * 64}\n" for i, n in enumerate(names))
+    return tc.section_text("units") + lines + extra
+
+
+class SnapRefreshTest(tc.CheckCase):
+    """`snap-<name>-<revision>.mount` units come and go with every snap refresh: shown, never critical."""
+
+    def week(self, extra=""):
+        self.check({"box-a": [tc.ok(collector_doc(units=units_with(*SNAPS_BEFORE)))]})
+        doc, _ = self.check({"box-a": [tc.ok(collector_doc(units=units_with(*SNAPS_AFTER, extra=extra),
+                                                           uu_log=tc.FRESH_UU))]}, now=tc.NEXT_WEEK)
+        return doc, (self.out / "HOSTS.md").read_text(encoding="utf-8")
+
+    def snap_findings(self, doc):
+        return [f for f in doc["hosts"]["box-a"]["findings"] if f["id"].startswith("change:units:")
+                and "snap-" in f["id"]]
+
+    def test_thirteen_snap_unit_changes_are_one_line_and_not_critical(self):
+        doc, text = self.week()
+        e = doc["hosts"]["box-a"]
+        self.assertEqual(e["critical"], [])
+        snaps = self.snap_findings(doc)
+        self.assertEqual(len(snaps), 13)
+        self.assertTrue(all(f["critical"] is False and f["group"] == "change" for f in snaps))
+        self.assertNotIn("### Critical", text)
+        row = self.lines(text, "| box-a")[0]
+        self.assertEqual([c.strip() for c in row.strip("|").split("|")][4], "0")
+        section = text[text.index("### Fingerprint changes"):]
+        summary = [x for x in section.splitlines() if x.startswith("- snap mount units")]
+        self.assertEqual(len(summary), 1)
+        self.assertIn("7 added, 6 removed", summary[0])
+        self.assertIn("chromium, core22, gnome-46-2404, gnome-core26, mesa-2604, snapd", summary[0])
+        # every id stays reachable for `hosts accept`, in one collapsed block, not as 13 list lines
+        self.assertIn("<summary>Snap mount unit changes (13)</summary>", text)
+        for f in snaps:
+            self.assertIn(report._code(f["id"]), text)
+        self.assertTrue(text.endswith("\n"))
+        last = (self.out / "log.md").read_text(encoding="utf-8").splitlines()[-1]
+        self.assertTrue(last.endswith("| critical 0"))
+
+    def lines(self, text, prefix):
+        return [line for line in text.splitlines() if line.startswith(prefix)]
+
+    def test_a_normal_unit_next_to_the_snap_units_is_still_critical(self):
+        extra = f"backdoor.service\t{SNAP_DIR}/backdoor.service\t{'c' * 64}\n"
+        doc, text = self.week(extra)
+        self.assertEqual(doc["hosts"]["box-a"]["critical"], ["change:units:+backdoor.service"])
+        critical = text[text.index("### Critical"):text.index("### Fingerprint changes")]
+        self.assertIn("`change:units:+backdoor.service`", critical)
+        self.assertNotIn("snap-", critical)
+        row = self.lines(text, "| box-a")[0]
+        self.assertEqual([c.strip() for c in row.strip("|").split("|")][4], "1")
+
+    def test_old_decisions_for_snap_ids_keep_working(self):
+        # decisions recorded by earlier versions, when these ids were critical: one for a unit that is gone,
+        # one for a unit the baseline never got (its baseline write was lost)
+        (self.out / store.DECISIONS_FILE).write_text(
+            '[decisions."box-a"."change:units:+snap-chromium-3593.mount"]\ndate = "2026-11-02"\nnote = "refresh"\n\n'
+            '[decisions."box-a"."change:units:+snap-chromium-3602.mount"]\ndate = "2026-11-08"\nnote = "refresh"\n',
+            encoding="utf-8")
+        doc, text = self.week()
+        self.assertEqual(doc["hosts"]["box-a"]["critical"], [])
+        self.assertIn("7 added, 6 removed", text)
+        # accepting a non-critical snap id still folds it into the baseline, so it is not shown again
+        store.accept(self.out, "box-a", "change:units:+snap-core22-3160.mount", "refresh", None,
+                     tc.NEXT_WEEK.date())
+        base = store.read_baseline(self.out, "box-a")
+        self.assertIn("snap-core22-3160.mount", base["fingerprint"]["units"])
+        doc, text = self.check({"box-a": [tc.ok(collector_doc(units=units_with(*SNAPS_AFTER), uu_log=tc.FRESH_UU))]},
+                               now=tc.NEXT_WEEK)
+        ids = {f["id"] for f in self.snap_findings(doc)}
+        self.assertNotIn("change:units:+snap-core22-3160.mount", ids)
+        self.assertEqual(len(ids), 12)
+        self.assertIn("refresh", (self.out / store.DECISIONS_FILE).read_text(encoding="utf-8"))
+
+    def test_hosts_json_from_an_earlier_version_still_renders(self):
+        # written before this change: a critical snap unit finding without the `snap` field
+        old = f("change:units:+snap-core22-3156.mount", "change", True, "units: added snap-core22-3156.mount")
+        out = report.write_md(self.out, document({"box-a": entry([old])})).read_text(encoding="utf-8")
+        self.assertIn("### Critical", out)
+        self.assertIn("`change:units:+snap-core22-3156.mount`", out)
+
+
 if __name__ == "__main__":
     unittest.main()

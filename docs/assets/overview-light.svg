@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-label="sbom-audit in one picture: your repositories, GitHub projects, servers and build SBOMs go through one run (Syft SBOMs, gitleaks, host check), every package is checked against OSV.dev, CISA KEV, FIRST EPSS, endoflife.date, the registries and optionally NVD, and the results land in a private security folder: AUDIT.md, ISSUES.md, REPORT.html, SECRETS.md and OpenVEX decisions, plus CRA reporting cases, CSAF advisories and technical documentation per release. Claude assesses the result and records decisions for the next run.">
+<style>
+  .bg { fill: #FBF8F2; stroke: #E1D8C8; }
+  .box { fill: none; stroke: #CFC4B1; stroke-dasharray: 3 3; }
+  .mc { font: 600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #C8643F; }
+  .card { fill: #FFFFFF; stroke: #E1D8C8; }
+  .hot { fill: #F2D9CC; stroke: #C8643F; }
+  .t { font: 500 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1E1B17; }
+  .h { font: 600 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #6E675D; letter-spacing: .08em; text-transform: uppercase; }
+  .s { font: 400 11.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #6E675D; }
+  .m { font: 500 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1E1B17; }
+  .ma { font: 600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #C8643F; }
+  .q { font: italic 400 14px 'Iowan Old Style', 'Palatino Linotype', Georgia, serif; fill: #6E675D; }
+  .title { font: 600 15px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1E1B17; }
+  .rail { stroke: #CFC4B1; stroke-width: 1.5; fill: none; }
+  .arrow { fill: #CFC4B1; }
+  .acc { stroke: #C8643F; stroke-width: 1.5; fill: none; stroke-dasharray: 4 4; }
+  .acchead { fill: #C8643F; }
+  .dot-r { fill: #9A2E2E; } .dot-a { fill: #C4922A; } .dot-g { fill: #4F7A5A; }
+  .bar { fill: #C8643F; }
+  .barsoft { fill: #F2D9CC; }
+</style>
+<rect class="bg" x="0.5" y="0.5" width="959" height="399" rx="14"/>
+<text class="h" x="28" y="44">Your portfolio</text>
+<rect class="card" x="28" y="60" width="178" height="46" rx="7"/>
+<text class="t" x="42" y="80">git repositories</text>
+<text class="s" x="42" y="96">every branch, git archive</text>
+<rect class="card" x="28" y="116" width="178" height="46" rx="7"/>
+<text class="t" x="42" y="136">GitHub projects</text>
+<text class="s" x="42" y="152">github = "owner/repo"</text>
+<rect class="card" x="28" y="172" width="178" height="46" rx="7"/>
+<text class="t" x="42" y="192">Linux servers</text>
+<text class="s" x="42" y="208">Debian / Ubuntu, opt-in</text>
+<rect class="card" x="28" y="228" width="178" height="46" rx="7"/>
+<text class="t" x="42" y="248">build SBOMs</text>
+<text class="s" x="42" y="264">CycloneDX import, opt-in</text>
+<text class="h" x="238" y="44">One run</text>
+<rect class="box" x="238" y="56" width="160" height="222" rx="10"/>
+<rect class="card" x="248" y="66" width="140" height="44" rx="7"/>
+<text class="m" x="260" y="85">syft</text>
+<text class="s" x="260" y="101">CycloneDX SBOMs</text>
+<rect class="card" x="248" y="118" width="140" height="44" rx="7"/>
+<text class="m" x="260" y="137">osv-scanner</text>
+<text class="s" x="260" y="153">audit, once per version</text>
+<rect class="card" x="248" y="170" width="140" height="44" rx="7"/>
+<text class="m" x="260" y="189">gitleaks</text>
+<text class="s" x="260" y="205">secrets, full history</text>
+<rect class="card" x="248" y="222" width="140" height="44" rx="7"/>
+<text class="m" x="260" y="241">host check</text>
+<text class="s" x="260" y="257">packages, logins, units</text>
+<line class="rail" x1="210" y1="167" x2="227" y2="167"/><path class="arrow" d="M234 167 l-8 -4.5 v9 z"/>
+<text class="h" x="430" y="44">Checked against</text>
+<rect class="box" x="430" y="56" width="196" height="222" rx="10"/>
+<rect class="card" x="440" y="66" width="176" height="29" rx="7"/>
+<text class="t" x="450" y="85">OSV.dev</text>
+<text class="s" x="606" y="85" text-anchor="end">advisories</text>
+<rect class="card" x="440" y="101" width="176" height="29" rx="7"/>
+<text class="t" x="450" y="120">CISA KEV</text>
+<text class="s" x="606" y="120" text-anchor="end">exploited</text>
+<rect class="card" x="440" y="136" width="176" height="29" rx="7"/>
+<text class="t" x="450" y="155">FIRST EPSS</text>
+<text class="s" x="606" y="155" text-anchor="end">likelihood</text>
+<rect class="card" x="440" y="171" width="176" height="29" rx="7"/>
+<text class="t" x="450" y="190">endoflife.date</text>
+<text class="s" x="606" y="190" text-anchor="end">end of life</text>
+<rect class="card" x="440" y="206" width="176" height="29" rx="7"/>
+<text class="t" x="450" y="225">registries</text>
+<text class="s" x="606" y="225" text-anchor="end">majors behind</text>
+<rect class="card" x="440" y="241" width="176" height="29" rx="7"/>
+<text class="t" x="450" y="260">NVD CPE</text>
+<text class="s" x="606" y="260" text-anchor="end">C/C++, opt-in</text>
+<line class="rail" x1="402" y1="167" x2="419" y2="167"/><path class="arrow" d="M426 167 l-8 -4.5 v9 z"/>
+<text class="h" x="658" y="44">security/  (private git repo)</text>
+<rect class="card" x="658" y="56" width="274" height="222" rx="7"/>
+<circle class="dot-r" cx="676" cy="80" r="4"/>
+<text class="m" x="688" y="84">AUDIT.md</text>
+<text class="s" x="918" y="84" text-anchor="end">KEV first, then CRITICAL/HIGH</text>
+<circle class="dot-a" cx="676" cy="106" r="4"/>
+<text class="m" x="688" y="110">ISSUES.md</text>
+<text class="s" x="918" y="110" text-anchor="end">work list, most urgent first</text>
+<circle class="dot-g" cx="676" cy="132" r="4"/>
+<text class="m" x="688" y="136">REPORT.html</text>
+<text class="s" x="918" y="136" text-anchor="end">management report</text>
+<circle class="dot-a" cx="676" cy="158" r="4"/>
+<text class="m" x="688" y="162">SECRETS.md</text>
+<text class="s" x="918" y="162" text-anchor="end">fingerprints, never values</text>
+<circle class="dot-g" cx="676" cy="184" r="4"/>
+<text class="m" x="688" y="188">vex/</text>
+<text class="s" x="918" y="188" text-anchor="end">your OpenVEX decisions</text>
+<line class="rail" x1="672" y1="214" x2="918" y2="214"/>
+<text class="h" x="672" y="234">EU Cyber Resilience Act</text>
+<rect class="hot" x="672" y="244" width="68" height="24" rx="5"/>
+<text class="mc" x="706.0" y="260" text-anchor="middle">cra case</text>
+<rect class="hot" x="747" y="244" width="81" height="24" rx="5"/>
+<text class="mc" x="787.5" y="260" text-anchor="middle">csaf build</text>
+<rect class="hot" x="835" y="244" width="88" height="24" rx="5"/>
+<text class="mc" x="879.0" y="260" text-anchor="middle">cra techdoc</text>
+<line class="rail" x1="630" y1="167" x2="647" y2="167"/><path class="arrow" d="M654 167 l-8 -4.5 v9 z"/>
+<rect class="hot" x="658" y="308" width="274" height="50" rx="7"/>
+<text class="title" x="672" y="330">Claude assesses the result</text>
+<text class="s" x="672" y="348">a second agent challenges every “not affected”</text>
+<path class="acc" d="M795.0 280 V306"/>
+<path class="acchead" d="M795.0 308 l-4.5 -8 h9 z"/>
+<path class="acc" d="M658 333 H318.0 V288"/>
+<path class="acchead" d="M318.0 280 l-4.5 8 h9 z"/>
+<text class="s" x="330.0" y="322">decisions carry into the next run</text>
+<text class="q" x="28" y="378">Reads git objects only. No source code, SBOM or secret value leaves your machine.</text>
+</svg>

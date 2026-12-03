@@ -103,6 +103,24 @@ installed.
 A package whose vendor repository was removed from the host, so that only dpkg knows the installed
 version, is still looked up by name and can be matched wrongly.
 
+## Host mode: snap mount units are matched by name
+
+An added or removed `snap-<name>-<revision>.mount` unit is not a critical finding, because snapd adds and
+removes one with every snap refresh. The collector sends only a unit's name, the path of its unit file and
+the file's sha256, not its content. So the check can only test the name and, for an added unit, that the file
+is `/etc/systemd/system/<unit>`, where snapd writes it. Someone with root on the server can write any mount
+unit (a bind mount over `/etc` or a binary, for example) under such a name to that path, and it is then
+reported as a non-critical change, not a critical one. It is still listed under fingerprint changes in
+`HOSTS.md` and stays there until accepted, so read the snap names in that line: a snap you do not have, or a
+snap mount unit when the host has no snaps, is worth a look. A snap mount unit whose content changes stays
+critical.
+
+Closing this needs a collector change, which is not made because every server would have to be bootstrapped
+again: for each `snap-*.mount` unit, also send `What=`, `Where=` and `Type=` (`systemctl show -p
+What,Where,Type`). The check could then require `What=/var/lib/snapd/snaps/<name>_<revision>.snap`,
+`Where=/snap/<name>/<revision>` and `Type=squashfs`, with name and revision from the unit name, and keep any
+other content critical.
+
 ## Scheduler
 
 The weekly schedule installs a launchd agent on macOS and a systemd user timer on Linux.

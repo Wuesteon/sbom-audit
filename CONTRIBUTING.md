@@ -125,6 +125,13 @@ these hold:
   **Closed in 1.3.1:** the CLI now starts the real git behind the shim (`gitio.use_real_git`); rerun
   2026-11-23: `assess` 1.00 with the plugin (3 of 3 runs) on the same host.
 
+Results for 1.5.3, 2026-12-04 (three runs per arm), with/without the plugin: `assess` 0.83/0.83,
+`hosts` 1.00/0.33, `incident` 1.00/0.75, `lookup` 1.00/0.56, `run` 1.00/0.13, `secrets` 0.92/0.54,
+`setup` 1.00/0.33 (mean Δ +0.47). Every case is at 0.8 or above; no exception. Below 1.00: `assess`
+(one run of three lost the "claim disproved" grader, all three judges against; the skill is unchanged
+since 1.5.0 and the other two runs passed it) and `secrets` (runs that read `SECRETS.md` with a shell
+command, not the Read tool). `hosts`, the one skill this release changes, passed every run.
+
 Results for 1.5.2, 2026-12-04 (three runs per arm), with/without the plugin: `assess` 1.00/0.83,
 `hosts` 1.00/0.33, `incident` 1.00/0.75, `lookup` 1.00/0.44, `run` 1.00/0.07, `secrets` 0.92/0.50,
 `setup` 0.89/0.33 (mean Δ +0.51). Every case is at 0.8 or above; no exception. Below 1.00: `secrets`
