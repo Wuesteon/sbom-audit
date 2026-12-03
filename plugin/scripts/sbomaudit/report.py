@@ -384,7 +384,8 @@ def _unchecked_actions_notes(inventories: list[BranchInventory]) -> list[str]:
 
 def build(cfg: Config, inventories: list[BranchInventory], findings: list[Finding],
           suppressed: list[Suppressed], eol: list[dict], outdated: list[dict], sources: dict | None,
-          releases: dict | None = None, skipped: list[dict] | None = None, epss: dict | None = None) -> dict:
+          releases: dict | None = None, skipped: list[dict] | None = None, epss: dict | None = None,
+          nvd: dict | None = None) -> dict:
     """Everything the writers need, JSON-serialisable (this is `audit.json`).
 
     `releases` is `releases.context()`: (project, branch) -> release info for every release inventory.
@@ -440,6 +441,8 @@ def build(cfg: Config, inventories: list[BranchInventory], findings: list[Findin
         stats["imported_sboms_not_current"] = sum(1 for r in imports if sbomimport.staleness(r))
     if epss is not None:                     # only when the EPSS step ran: audit.json is unchanged without it
         rep["epss"] = dict(epss)
+    if nvd is not None:                      # only when the NVD CPE step ran ([nvd] enabled)
+        rep["nvd"] = dict(nvd)
     if releases:                             # only with release scanning: audit.json is unchanged without it
         stats["releases"] = len(releases)
         rep["releases"] = [{"project": p, "branch": b, "tag": r["tag"], "date": r.get("date"),
@@ -594,7 +597,7 @@ def _fix_cells(v: dict) -> tuple[str, str, str]:
     worst = worst_advisory(v["vulns"]) or {"id": "?", "cves": [], "summary": ""}
     adv = worst["id"] + (f" ({worst['cves'][0]})" if worst.get("cves") and worst["id"] not in worst["cves"] else "")
     sev = coverage.severity_text(v["max_severity"]) + (f" {worst['cvss']}" if worst.get("cvss") is not None else "") + (" 🔴KEV" if v["kev"] else "")
-    return sev, fix_cell, f"{adv}: {md(worst.get('summary', '')[:90])}"
+    return sev, fix_cell, f"{adv}{NVD_MARK if worst.get('source') == 'nvd' else ''}: {md(worst.get('summary', '')[:90])}"
 
 
 def _kev_section(vulns: list[dict]) -> list[str]:
@@ -603,7 +606,8 @@ def _kev_section(vulns: list[dict]) -> list[str]:
     if not rows:
         return L + ["None of the vulnerable package versions is in the CISA Known Exploited Vulnerabilities catalog.", ""]
     for v in rows:
-        ids = ", ".join(f"{s['id']} {' '.join(s.get('cves', []))}".strip() for s in v["vulns"] if s.get("kev"))
+        ids = ", ".join(f"{s['id']} {' '.join(s.get('cves', []))}".strip() + (NVD_MARK if s.get("source") == "nvd" else "")
+                        for s in v["vulns"] if s.get("kev"))
         where = ", ".join(sorted({f"{l['project']}@{l['branch']}" for l in v["locations"]}))
         scope = "dev-only" if v["scope"] == "optional" else "runtime scope"
         L.append(f"- **{md(_pkg(v))}@{v['version'] or 'unresolved'}** ({v['ecosystem']}, {scope}): {ids} — used by {where}")
@@ -638,6 +642,71 @@ def _epss_section(vulns: list[dict], block: dict, production: set[str]) -> list[
                  f"EPSS {epss.text(v['max_epss'])}, {md(ids)} - used by {md(where)}"
                  + ("; promoted to priority 3" if epss_promoted(v, production, threshold) else ""))
     return L + [""]
+
+
+NVD_MARK = " (NVD CPE match)"
+NVD_TITLE = "## C/C++ and binary components (NVD CPE matches)"
+
+
+def nvd_rows(vulns: list[dict]) -> list[dict]:
+    """The package versions with at least one advisory from the NVD CPE step."""
+    return [v for v in vulns if any(s.get("source") == "nvd" for s in v["vulns"])]
+
+
+def _nvd_section(vulns: list[dict], block: dict) -> list[str]:
+    """What the NVD CPE step matched, and what it left out (AUDIT.md)."""
+    L = [NVD_TITLE, "",
+         "OSV has no advisories for these components, so they were matched by CPE against the NVD "
+         "(`[nvd] enabled`). A CPE match is weaker evidence than an OSV match: the CPE is chosen by name, NVD's "
+         "version ranges can be wide, and many recent CVEs carry no CPE data at all (NVD enriches only a part "
+         "of them since April 2026). Check each row against the vendor's advisory before acting on it; "
+         "no row here means no CPE match, not safe. Each row names the CPE used, where it came from "
+         "(declared by a build SBOM, Syft's binary classifier, sbom-audit's curated list, or Syft's guess) "
+         "and the confidence.", ""]
+    if block.get("incomplete"):
+        L += [f"**Incomplete:** {block.get('capped') or 0} products were not looked up because the request cap "
+              f"(`[nvd] max_requests = {block.get('max_requests')}`) was reached, and failed lookups are listed "
+              "under Source status. Their components are not checked; the next run continues from the cache.", ""]
+    rows = nvd_rows(vulns)
+    if rows:
+        L += ["| Package | Version | CPE used (origin, confidence) | Advisories | Worst | Where |",
+              "|---|---|---|---|---|---|"]
+        for v in rows:
+            hits = [s for s in v["vulns"] if s.get("source") == "nvd"]
+            first = hits[0]
+            worst = worst_advisory(hits) or first
+            flags = []
+            if any(s.get("only_with_platform") for s in hits):
+                flags.append("some only on a listed platform")
+            if any(s.get("all_versions") for s in hits):
+                flags.append("some for all versions")
+            where = ", ".join(sorted({f"{l['project']}@{l['branch']}" for l in v["locations"]}))
+            cvss = f" {worst['cvss']}" if worst.get("cvss") is not None else ""
+            L.append(f"| {md(_pkg(v))} | {md(v['version'])} | `{md(first.get('cpe'))}` ({md(first.get('cpe_origin'))}, "
+                     f"{md(first.get('confidence'))}) | {len(hits)}" + (f" ({'; '.join(flags)})" if flags else "")
+                     + f" | {md(worst.get('id'))} {coverage.severity_text(worst.get('severity'))}{cvss}"
+                     + (" 🔴KEV" if any(s.get("kev") for s in hits) else "") + f" | {md(where)} |")
+        L.append("")
+    else:
+        L += [f"No CPE match for the {len(block.get('candidates') or [])} components looked up.", ""]
+    left = [("skipped_guessed", "Not looked up, Syft guessed the CPE (vendor = product; `[nvd] include_guessed = "
+             "true` looks them up with low confidence)"),
+            ("no_cpe", "Not looked up, no CPE known"),
+            ("not_concrete", "Not looked up, version not concrete")]
+    for key, text in left:
+        items = block.get(key) or []
+        if items:
+            shown = ", ".join(f"`{md(i['name'])}` {md(i['version'])}" + (f" (`{md(i['cpe'])}`)" if i.get("cpe") else "")
+                              for i in items[:15]) + (" …" if len(items) > 15 else "")
+            L += [f"- {text}: {shown}"]
+    nc = block.get("not_compared") or []
+    if nc:
+        shown = ", ".join(f"{md(r['cve'])} for `{md(r['name'])}` {md(r['version'])}" for r in nc[:15]) + (
+            " …" if len(nc) > 15 else "")
+        L += [f"- Not compared (versions that cannot be ordered without guessing; check by hand): {shown}"]
+    if any(block.get(k) for k, _ in left) or nc:
+        L.append("")
+    return L
 
 
 def _by_project_section(vulns: list[dict], production: set[str], block: dict | None = None) -> list[str]:
@@ -860,6 +929,8 @@ def write_audit_md(rep: dict, out: Path) -> Path:
     L += _kev_section(rep["vulnerabilities"])
     if block:
         L += _epss_section(rep["vulnerabilities"], block, production)
+    if rep.get("nvd") is not None:             # only when the NVD CPE step ran: AUDIT.md is unchanged without it
+        L += _nvd_section(rep["vulnerabilities"], rep["nvd"])
     L += _by_project_section(rep["vulnerabilities"], production, block)
     if any(unrated_in_production(v, production) for v in rep["vulnerabilities"]):
         L += coverage.unrated_section(rep["vulnerabilities"], lambda v: unrated_in_production(v, production))

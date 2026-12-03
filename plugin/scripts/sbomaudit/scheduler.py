@@ -16,7 +16,7 @@ import socket
 import subprocess
 from pathlib import Path
 
-from . import status
+from . import paths, status
 from .cache import atomic_write
 
 STATE_FILE = ".cache/scheduler.json"
@@ -49,9 +49,9 @@ def unit_name(out: Path) -> str:
 
 
 def plugin_root(env=os.environ) -> Path:
-    """This plugin's root: `$CLAUDE_PLUGIN_ROOT`, else the checkout this module lives in."""
+    """This plugin's root: `$CLAUDE_PLUGIN_ROOT`, else the checkout (or installed bundle) this module lives in."""
     root = env.get("CLAUDE_PLUGIN_ROOT")
-    return Path(root) if root else Path(__file__).resolve().parents[2]
+    return Path(root) if root else paths.PLUGIN_ROOT
 
 
 def plugin_id_from_root(root: Path) -> str | None:

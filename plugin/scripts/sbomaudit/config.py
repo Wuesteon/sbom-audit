@@ -108,6 +108,18 @@ class EpssOpts:
     promote_at: float = 0.10
 
 
+@dataclass
+class NvdOpts:
+    """[nvd]: CPE matching against the NVD CVE API for C/C++ and binary components OSV cannot match (nvd.py).
+    Off by default: it sends CPE vendor:product names to services.nvd.nist.gov. `api_key_env` names the
+    environment variable holding an optional NVD API key (the key itself is never in the config);
+    `max_requests` caps the API calls of one run; `include_guessed` also looks up Syft's guessed CPEs."""
+    enabled: bool = False
+    api_key_env: str = "NVD_API_KEY"
+    max_requests: int = 50
+    include_guessed: bool = False
+
+
 DEFAULT_HOST_KEY = "~/.ssh/sbom-audit_ed25519"
 _HOST_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")   # the same rule as hosts.store.check_host
 
@@ -151,6 +163,7 @@ class Config:
     assess: AssessProvider = field(default_factory=AssessProvider)
     report: ReportOpts = field(default_factory=ReportOpts)
     epss: EpssOpts = field(default_factory=EpssOpts)
+    nvd: NvdOpts = field(default_factory=NvdOpts)
     releases: ReleasesOpts | None = None  # [releases]: the portfolio default, off when absent
     digest: str | None = None  # sha256 of the sbom-audit.toml bytes `load` read; None: no file was read
 
@@ -380,6 +393,28 @@ def _epss(data) -> EpssOpts:
     return EpssOpts(enabled=_bool(data.get("enabled", True), "[epss] enabled"), promote_at=float(promote_at))
 
 
+NVD_KEYS = ("enabled", "api_key_env", "max_requests", "include_guessed")
+_ENV_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _nvd(data) -> NvdOpts:
+    if not isinstance(data, dict):
+        raise ConfigError("[nvd] must be a table")
+    unknown = sorted(set(data) - set(NVD_KEYS))
+    if unknown:              # a typo (api_key = "...") must not go unnoticed, nor a key pasted into the file
+        raise ConfigError(f"[nvd]: unknown key {unknown[0]} (known: {', '.join(NVD_KEYS)})")
+    env = data.get("api_key_env", "NVD_API_KEY")
+    if not isinstance(env, str) or not _ENV_NAME_RE.fullmatch(env):
+        raise ConfigError("[nvd] api_key_env must be the name of an environment variable (NVD_API_KEY), "
+                          "never the key itself")
+    cap = data.get("max_requests", 50)
+    if isinstance(cap, bool) or not isinstance(cap, int) or not 1 <= cap <= 1000:
+        raise ConfigError("[nvd] max_requests must be a whole number from 1 to 1000")
+    return NvdOpts(enabled=_bool(data.get("enabled", False), "[nvd] enabled"), api_key_env=env,
+                   max_requests=cap,
+                   include_guessed=_bool(data.get("include_guessed", False), "[nvd] include_guessed"))
+
+
 RELEASES_KEYS = ("tags", "keep", "support_months", "support_until", "prereleases")
 
 
@@ -502,6 +537,7 @@ def load(out: Path, root: Path | None = None, env: Mapping[str, str] | None = No
         assess=_assess(data.get("assess", {}), env, out),
         report=_report(data.get("report", {})),
         epss=_epss(data.get("epss", {})),
+        nvd=_nvd(data.get("nvd", {})),
         releases=releases,
         digest=digest,
     )
@@ -723,6 +759,15 @@ def write_default(out: Path, cfg: Config, discovered: list[Project] | None = Non
         "# [epss]",
         "# enabled = true",
         "# promote_at = 0.10",
+        "",
+        "# NVD CPE matching for C/C++ and binary components OSV cannot match (pkg:generic, conan, github; Syft's",
+        "# binary classifier). Off by default: sends CPE vendor:product names to services.nvd.nist.gov. The",
+        "# optional API key is read from the environment variable named here, never from this file.",
+        "# [nvd]",
+        "# enabled = false",
+        '# api_key_env = "NVD_API_KEY"',
+        "# max_requests = 50              # API calls per run; products left over are reported as not checked",
+        "# include_guessed = false        # true also looks up Syft's guessed CPEs (vendor = product; low confidence)",
         "",
         "# Release scanning (off until tags is set): one SBOM and audit per release tag for the newest `keep`",
         "# tags, and each release's support period (months from its date and/or an end date; both: the later).",

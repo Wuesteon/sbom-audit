@@ -17,7 +17,7 @@ import socket
 import time
 from pathlib import Path
 
-from . import (assess, config, enrich, epss, evidence, issues, manifest, matching, preflight, releases, report,
+from . import (assess, config, enrich, epss, evidence, issues, manifest, matching, nvd, preflight, releases, report,
                sbomimport, scan, scheduler, status, vex)
 from . import hint as cli_hint
 from .cache import Cache
@@ -176,7 +176,7 @@ def finish_tools(cfg: Config) -> dict[str, str]:
 
 def audit(cfg: Config, inventories: list[BranchInventory], log=None,
           http=None, extra_tools: dict | None = None,
-          skipped: list[dict] | None = None, http_bytes=None) -> tuple[dict, list[Path]]:
+          skipped: list[dict] | None = None, http_bytes=None, nvd_client=None) -> tuple[dict, list[Path]]:
     """Match, enrich, apply VEX and write every report; returns the report and the paths written.
     `extra_tools`: tools later steps of the same run use (`finish_tools`), listed in the report's tool table.
 
@@ -186,9 +186,12 @@ def audit(cfg: Config, inventories: list[BranchInventory], log=None,
     `http_bytes(url) -> bytes` downloads the EPSS score file (default: epss.http_get_bytes, resolved at call
     time). The EPSS step runs when `[epss] enabled` and either `http_bytes` is given or `http` is not: a caller
     that injects `http` alone gets no EPSS step and no EPSS key anywhere in the report, as before 1.4.0.
+    `nvd_client` (nvd.Client) serves the NVD CPE step; it runs when `[nvd] enabled` and either `nvd_client` is
+    given or `http` is not (the same rule as EPSS), right after OSV, so KEV, EPSS and VEX apply to its rows.
     """
     say = log or (lambda msg: None)
     run_epss = cfg.epss.enabled and (http_bytes is not None or http is None)
+    run_nvd = cfg.nvd.enabled and (nvd_client is not None or http is None)
     http = http or enrich.http_get_json
     statements = vex.load_all(cfg.out)          # VexError propagates: never audit around a broken decision file
     findings, sources = matching.match_all(inventories, cfg.out, log=say)
@@ -196,6 +199,11 @@ def audit(cfg: Config, inventories: list[BranchInventory], log=None,
                   if err.startswith("git:")]
     if git_failed:                              # named under Source status: those branches were never read
         sources = {"git": {"branches": len(inventories), "failed": git_failed}, **sources}
+    nvd_block = None
+    if run_nvd:                                 # opt-in: C/C++ and binary components matched by CPE
+        say("NVD (CPE) …")
+        nvd_findings, sources["nvd"], nvd_block = nvd.run(cfg, inventories, findings, client=nvd_client)
+        findings = findings + nvd_findings
 
     cache = Cache(cfg.out / ENRICH_CACHE_DIR)
     since = time.time()                         # cache entries stored from here on were fetched by this audit
@@ -227,7 +235,7 @@ def audit(cfg: Config, inventories: list[BranchInventory], log=None,
 
     release_ctx = releases.context(cfg, inventories)
     rep = report.build(cfg, inventories, kept, suppressed, eol_rows, latest_rows, sources, releases=release_ctx,
-                       skipped=skipped, epss=epss_block)
+                       skipped=skipped, epss=epss_block, nvd=nvd_block)
     tools = {**manifest.tool_versions(), **(extra_tools or {})}
     rep["provenance"] = manifest.try_provenance(cfg, cache, since, sources=sources, eol_rows=eol_rows,
                                                 latest_keys=direct, generated_at=rep.get("generated_at"),
@@ -482,12 +490,15 @@ def finish(cfg: Config, rep: dict, inventories: list[BranchInventory], written: 
 
     hosts_doc = _hosts_for_status(cfg, hosts_result)
 
+    from . import cases
+
     def build(secrets_doc):
         return status.build(
             rep, secrets=secrets_doc, previous=status.read(out),
             duration_s=round(time.monotonic() - started, 1), exit_code=code, run_host=socket.gethostname(),
             mode=cfg.mode, commit=expected_commit, push=expected_push, visibility=visibility,
-            last_assessment=status.last_assessment_date(out), proposal=proposal, hosts=hosts_doc)
+            last_assessment=status.last_assessment_date(out), proposal=proposal, hosts=hosts_doc,
+            cra_cases=cases.try_status_entries(out))
     try:
         doc = build(secrets)
     except Exception as exc:

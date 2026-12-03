@@ -184,6 +184,39 @@ RUN_HINT = "/sbom-audit:run (CLI: sbom_audit_cli.py run)"
 ASSESS_HINT = "/sbom-audit:assess (CLI: sbom_audit_cli.py assess draft)"
 
 
+CASE_SOON = dt.timedelta(hours=24)
+CASE_STEPS = {"early_warning": "early warning", "notification": "notification", "final_report": "final report"}
+
+
+def _span(delta):
+    seconds = int(abs(delta.total_seconds()))
+    days, rest = divmod(seconds, 86400)
+    hours, rest = divmod(rest, 3600)
+    if days:
+        return "%d d %d h" % (days, hours) if hours else "%d d" % days
+    return "%d h" % hours if hours else "%d min" % max(rest // 60, 1)
+
+
+def _case_alert(status, now, overdue):
+    """Same as status._case_alert: the most urgent CRA case step overdue, or due within 24 h."""
+    rows = []
+    for c in status.get("cra_cases") or []:
+        if not isinstance(c, dict) or not isinstance(c.get("due"), str) or c.get("next_step") not in CASE_STEPS:
+            continue
+        due = _parse(c["due"])
+        if due is None:
+            continue
+        left = _aware(due) - _aware(now)
+        if (left < dt.timedelta(0)) if overdue else (dt.timedelta(0) <= left <= CASE_SOON):
+            rows.append((left, _clean(c.get("id"), 80), CASE_STEPS[c["next_step"]]))
+    if not rows:
+        return None
+    rows.sort()
+    left, cid, step = rows[0]
+    text = "CRA case %s: %s " % (cid, step) + ("overdue by " if overdue else "due in ") + _span(left)
+    return text + (" (+%d more)" % (len(rows) - 1) if len(rows) > 1 else "") + "; see STATUS.md"
+
+
 def severity_line(status, scheduler, now):
     """Text of the line without the prefix; precedence is the order of `rules`."""
     counts, deltas = status["counts"], status["deltas"]
@@ -195,10 +228,13 @@ def severity_line(status, scheduler, now):
     sched_failed = _scheduler_failed(scheduler, now)
     hosts = counts.get("hosts") or {}
     not_checked = _hosts_not_checked(status, now)
+    case_overdue, case_soon = _case_alert(status, now, True), _case_alert(status, now, False)
     rules = [
         (status.get("exit_code") is None, "set up, no run yet; run " + RUN_HINT),   # setup's placeholder
         ((status.get("exit_code") or 0) >= 2,
          "last run FAILED (exit %s); see STATUS.md" % _clean(status.get("exit_code"), 8)),
+        (bool(case_overdue), case_overdue),         # a legal deadline outranks every finding
+        (bool(case_soon), case_soon),
         (sched_failed, sched_failed),
         (overdue or missed, _stale_text(age, overdue, missed)),
         (secrets["A"] > 0,

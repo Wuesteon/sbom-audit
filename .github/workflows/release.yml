@@ -1,0 +1,68 @@
+# Container image for a release: on every `sbom-audit--v<version>` tag, build the Dockerfile on a native
+# amd64 and a native arm64 runner, push both to ghcr.io/wuesteon/sbom-audit and join them under
+# `<version>` and `latest`. The wheel and sdist are attached to the GitHub release by ci.yml (job `release`).
+# Only the docker CLI is used (no third-party actions); the login uses the built-in token, read from stdin.
+name: release-image
+
+on:
+  push:
+    tags: ["sbom-audit--v*"]
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/wuesteon/sbom-audit
+
+jobs:
+  image:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Check that the tag matches the package version
+        run: |
+          version="${GITHUB_REF_NAME#sbom-audit--v}"
+          grep -qx "__version__ = \"$version\"" plugin/scripts/sbomaudit/__init__.py \
+            || { echo "tag $GITHUB_REF_NAME does not match plugin/scripts/sbomaudit/__init__.py"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build and smoke-test the image
+        run: |
+          docker build --build-arg SBOM_AUDIT_VERSION="$VERSION" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" -t "$IMAGE:$VERSION-${{ matrix.arch }}" .
+          test "$(docker run --rm "$IMAGE:$VERSION-${{ matrix.arch }}" --version)" = "sbom-audit $VERSION"
+
+      - name: Push the image for this architecture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$VERSION-${{ matrix.arch }}"
+
+  manifest:
+    needs: image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Join both architectures under the version tag and latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#sbom-audit--v}"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:$version" -t "$IMAGE:latest" \
+            "$IMAGE:$version-amd64" "$IMAGE:$version-arm64"

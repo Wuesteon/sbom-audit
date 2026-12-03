@@ -11,8 +11,9 @@ import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+from ..paths import PLUGIN_ROOT
 
-CLASSES_PATH = Path(__file__).resolve().parents[3] / "secrets" / "classes.toml"
+CLASSES_PATH = PLUGIN_ROOT / "secrets" / "classes.toml"
 DEFAULT_CLASS = "B"
 DEFAULT_PROVIDER = "generic"
 JWT_RULES = ("jwt", "jwt-base64")

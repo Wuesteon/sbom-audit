@@ -204,7 +204,7 @@ class ManifestTests(unittest.TestCase):
         market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text())["plugins"][0]["version"]
         init = (PLUGIN / "scripts" / "sbomaudit" / "__init__.py").read_text()
         package = re.search(r'__version__ = "([^"]+)"', init).group(1)
-        self.assertEqual((plugin, market, package), ("1.4.2", "1.4.2", "1.4.2"))
+        self.assertEqual((plugin, market, package), ("1.5.0", "1.5.0", "1.5.0"))
 
     def test_every_eval_case_has_prompt_and_graders(self):
         evals = ROOT / "evals"
@@ -365,6 +365,13 @@ def derived_cases() -> dict[str, tuple[dict, dict | None]]:
                               "checked": 0, "unsupported": 0, "last_checked": now_iso()[:10],
                               "skipped": "no audit key on this machine"}
     cases["hosts-failed-skipped"] = (doc, None)
+    utc_now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    for name, offset in (("cra-overdue", -dt.timedelta(hours=6)), ("cra-due-soon", dt.timedelta(hours=5, minutes=30))):
+        doc, _ = fixture_doc("class-a")                 # a case outranks open class A secrets
+        doc["cra_cases"] = [{"id": "2026-12-01-cve-2026-0001", "product": "shop", "type": "vulnerability",
+                             "decision": None, "closed": False, "next_step": "early_warning",
+                             "due": (utc_now + offset).strftime("%Y-%m-%dT%H:%M:%SZ"), "state": "due"}]
+        cases[name] = (doc, None)
     return cases
 
 
@@ -411,7 +418,9 @@ class SessionHookTests(unittest.TestCase):
                    "hosts-critical": "2 critical host findings open (box-a, web-1); see HOSTS.md",
                    "hosts-stale": "hosts not checked since 2026-01-02",
                    "hosts-failed": "1 host(s) failed the last check (box-a); see HOSTS.md",
-                   "hosts-failed-skipped": "nothing new since"}
+                   "hosts-failed-skipped": "nothing new since",
+                   "cra-overdue": "CRA case 2026-12-01-cve-2026-0001: early warning overdue by",
+                   "cra-due-soon": "CRA case 2026-12-01-cve-2026-0001: early warning due in 5 h"}
         for name, (doc, scheduler) in derived_cases().items():
             with self.subTest(case=name), tempfile.TemporaryDirectory() as tmp:
                 evidence(tmp, doc=doc, scheduler=scheduler)

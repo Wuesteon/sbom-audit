@@ -26,8 +26,9 @@ import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
+from ..paths import TEMPLATES
 
-COLLECT_SH = Path(__file__).resolve().parents[3] / "templates" / "hosts" / "collect.sh"
+COLLECT_SH = TEMPLATES / "hosts" / "collect.sh"
 
 SECTIONS = ("os", "kernel", "reboot", "dpkg", "upgradable", "policy", "apt_config", "uu_timer", "uu_log",
             "passwd", "group", "sudoers", "authorized_keys", "sockets", "units", "cron", "owners", "sshd",

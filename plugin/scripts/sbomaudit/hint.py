@@ -6,13 +6,16 @@ Terminal messages name the real script path (as `setup` does); text written into
 from __future__ import annotations
 
 import shlex
-from pathlib import Path
+from . import paths
 
-SCRIPT = Path(__file__).resolve().parents[1] / "sbom_audit_cli.py"
+SCRIPT = paths.PLUGIN_ROOT / "scripts" / "sbom_audit_cli.py"
 
 
 def command(sub: str, full: bool = True) -> str:
-    """`python3 '<path>/sbom_audit_cli.py' <sub>`; `sbom_audit_cli.py <sub>` when not `full`."""
+    """`python3 '<path>/sbom_audit_cli.py' <sub>` (`sbom-audit <sub>` when installed with pipx / pip or in the
+    container); `sbom_audit_cli.py <sub>` when not `full`."""
+    if full and paths.INSTALLED:
+        return f"sbom-audit {sub}"
     return f"python3 {shlex.quote(SCRIPT.as_posix())} {sub}" if full else f"sbom_audit_cli.py {sub}"
 
 

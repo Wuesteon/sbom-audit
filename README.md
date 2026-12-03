@@ -30,6 +30,16 @@ raises, across the whole portfolio:
 - *Did a credential ever land in git history?*
 - *What did we decide about this finding last time?*
 
+For the EU Cyber Resilience Act it turns the same evidence into what a manufacturer has to report,
+publish and keep, without ever calling a product compliant:
+
+- *An exploited vulnerability: when are the 24 h early warning and the 72 h notification due, and what
+  goes into each field of ENISA's reporting platform?* (`cra case`)
+- *The fix is out: where is the CSAF 2.0 advisory for `/.well-known/csaf/`?* (`csaf build`)
+- *The authority asks for the technical documentation of release 1.4: what do we hand over, and what is
+  still missing?* (`cra techdoc export`, a hashed bundle in Annex VII order)
+- *Firmware and C/C++ libraries OSV cannot see?* (opt-in NVD CPE matching)
+
 It only reads git objects (`git archive`, never your working tree) and writes into `security/`.
 Opt-in features write elsewhere only after you confirm them: a weekly launchd/systemd timer, a
 pre-commit guard in each repository's `.git/hooks`, an SSH audit key `~/.ssh/sbom-audit_ed25519`
@@ -83,7 +93,8 @@ The run writes a `security/` folder next to your repositories:
 | `sbom/<project>/<branch>.cdx.json` | CycloneDX SBOMs |
 | `sbom/<project>/tags__<tag>.cdx.json` | CycloneDX SBOM per release tag under audit (with `[releases]`) |
 | `vex/<project>.openvex.json` | Your OpenVEX decisions |
-| `CRA.md` / `cra.json`, `cra/<product>/` | EU Cyber Resilience Act readiness for the projects you list as products under `[cra.products]`: per obligation, with its article reference, evidence present, missing, stale or the manufacturer's responsibility; starter documents you fill in. Evidence tooling, not legal advice |
+| `CRA.md` / `cra.json`, `cra/<product>/` | EU Cyber Resilience Act readiness for the projects you list as products under `[cra.products]`: per obligation, with its article reference, evidence present, missing, stale or the manufacturer's responsibility; starter documents you fill in; Art. 14 reporting cases under `cra/<product>/cases/` with their deadlines and a sheet for ENISA's reporting platform; technical documentation bundles per release under `cra/<product>/techdoc/<tag>/` (Annex VII index, copies of the evidence, `SHA256SUMS`, never overwritten). Evidence tooling, not legal advice |
+| `csaf/` | CSAF 2.0 advisories you build with `csaf build <project> <vuln-id>`, checked against the standard's mandatory tests, laid out for `/.well-known/csaf/` with hashes, `index.txt`, `changes.csv` and a `provider-metadata.json` draft; nothing is uploaded |
 
 Sample from the committed demo fixture [`evals/fixtures/security/AUDIT.md`](evals/fixtures/security/AUDIT.md):
 
@@ -149,7 +160,7 @@ names the imported file and says when it was not built from the scanned commit. 
 | `/sbom-audit:secrets` | `scan`, `report` and `resolve` secrets findings |
 | `/sbom-audit:schedule` | Installs or removes a weekly run (launchd on macOS, systemd on Linux) |
 | `/sbom-audit:hosts` | Audits Debian/Ubuntu servers over a forced-command SSH key, installing nothing; `accept` writes after you confirm the list, `patch`, `bootstrap` and `unbootstrap` act only after you confirm the host by name |
-| `/sbom-audit:cra` | CRA readiness per configured product (`check`); starter documents for the risk assessment, reporting procedure and disclosure policy after you confirm the plan (`init`); never writes into your product repositories |
+| `/sbom-audit:cra` | CRA readiness per configured product (`check`); starter documents for the risk assessment, reporting procedure and disclosure policy after you confirm the plan (`init`); Art. 14 reporting cases (`case`): when you became aware, your decision, each submission, the 24 h / 72 h / final-report deadlines and a copy-paste sheet with every field of ENISA's Single Reporting Platform; a technical documentation bundle per release in Annex VII order (`techdoc`); CSAF 2.0 advisories from the audit, releases and VEX decisions (`csaf`); every write after you confirm the plan; never writes into your product repositories and never decides whether a case is reportable |
 | `/sbom-audit:settings` | Switches between ask-first and autonomous mode, and turns the session status line on or off |
 
 Skills that write anything show the whole list first and wait for one confirmation. Every skill calls
@@ -188,17 +199,36 @@ endpoint you name instead: the source status, summary and VEX-suppressed section
 inventory overview and the open work list (projects, branches, packages, versions, advisories, file
 paths and lines, secret fingerprints but never secret values, no host issues unless you include them).
 `assess draft --dry-run` prints the exact request. With `[cra] check_well_known = true` (off by
-default), `cra check` fetches `/.well-known/security.txt` from each product `url` you configured. Full table:
+default), `cra check` fetches `/.well-known/security.txt` from each product `url` you configured. With
+`[nvd] enabled = true` (off by default), `run` asks `services.nvd.nist.gov` for the CVEs of C/C++ and
+binary components by CPE vendor and product name (no versions, no project names). Full table:
 [Privacy](docs/reference.md#privacy-what-leaves-your-machine).
 
 ## Without Claude Code
 
-Everything the skills do runs through one stdlib Python CLI; other coding agents and plain shells can
-call it directly. Install syft, osv-scanner and gitleaks as above, clone this repository, and run from
-the folder that holds your repositories (or pass `--out <path>/security`):
+Everything the skills do runs through one stdlib Python CLI; other coding agents, plain shells and CI
+can call it directly. Install it with pipx (syft, osv-scanner and gitleaks as above):
 
 ```bash
-CLI=/path/to/sbom-audit/plugin/scripts/sbom_audit_cli.py
+pipx install "git+https://github.com/Wuesteon/sbom-audit@sbom-audit--v1.5.0"
+sbom-audit setup && sbom-audit run
+```
+
+Or use the container, which includes git, syft, osv-scanner and gitleaks at pinned, checksum-verified
+versions and runs as a non-root user:
+
+```bash
+docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work \
+  ghcr.io/wuesteon/sbom-audit:1.5.0 run
+```
+
+For CI there are two templates: `plugin/templates/github-actions/sbom-audit.yml` for GitHub Actions and
+`plugin/templates/gitlab-ci/sbom-audit.gitlab-ci.yml` for GitLab (`include: remote:`; a scheduled run, the
+evidence kept as job artifacts). From a clone, the same CLI is `python3 plugin/scripts/sbom_audit_cli.py`.
+Run it from the folder that holds your repositories (or pass `--out <path>/security`):
+
+```bash
+CLI=/path/to/sbom-audit/plugin/scripts/sbom_audit_cli.py   # or: alias it to sbom-audit
 python3 $CLI setup                         # discover repositories, write security/sbom-audit.toml
 python3 $CLI run                           # SBOMs, audit, secrets scan, reports (exit 1: findings present)
 python3 $CLI status                        # the one-screen summary; writes nothing

@@ -176,6 +176,7 @@ def data_sources(sources: dict, cache, since: float, *, eol_keys=(), latest_keys
                 "branches_scanned": (osv or {}).get("scanned"), "branches_failed": len((osv or {}).get("failed") or [])},
         "cisa_kev": kev_doc,
         **({"epss": _epss_doc(sources["epss"])} if "epss" in sources else {}),   # only when the EPSS step ran
+        **({"nvd": _nvd_doc(sources["nvd"])} if "nvd" in sources else {}),       # only when [nvd] is enabled
         "endoflife": {"status": _source_status(eol), **_answers(cache, eol_keys, since)},
         "registries": {"status": _source_status(reg), **_answers(cache, latest_keys, since)},
         "openvex": {"status": _source_status(vex), "statements": (vex or {}).get("statements")},
@@ -190,6 +191,16 @@ def _epss_doc(src) -> dict:
     return {"status": status, "entries": src.get("loaded"), "origin": src.get("origin"),
             "fetched_at": src.get("fetched_at"), "score_date": src.get("score_date"),
             "model_version": src.get("model_version")}
+
+
+def _nvd_doc(src) -> dict:
+    """The NVD CPE entry from sources["nvd"] (nvd.run)."""
+    src = src if isinstance(src, dict) else {}
+    status = ("failed" if src.get("error") else "partial" if src.get("failed") else
+              "stale" if src.get("warning") else "ok")
+    return {"status": status, "via": "NVD CVE API 2.0 (services.nvd.nist.gov), CPE match",
+            "products": src.get("products"), "requests": src.get("requests"),
+            "from_cache": src.get("from_cache"), "lookups_failed": len(src.get("failed") or [])}
 
 
 EPSS_ORIGIN = {"live": "downloaded during this audit", "cache": "from the local cache",
@@ -243,6 +254,10 @@ def _freshness(name: str, info: dict) -> str:
         return text
     if name == "openvex":
         return f"{_md(info.get('statements'))} statements in `vex/`"
+    if name == "nvd":
+        text = (f"{_md(info.get('products'))} products: {_md(info.get('requests'))} requests during this audit, "
+                f"{_md(info.get('from_cache'))} from the local cache (24 h)")
+        return text + (f", {info['lookups_failed']} failed" if info.get("lookups_failed") else "")
     if name == "epss":
         if info.get("status") == "failed":
             return "not loaded"
@@ -253,7 +268,7 @@ def _freshness(name: str, info: dict) -> str:
 
 SOURCE_NAMES = {"osv": "OSV (osv-scanner)", "cisa_kev": "CISA KEV", "endoflife": "endoflife.date",
                 "registries": "npm/PyPI/JSR registries", "openvex": "OpenVEX",
-                "epss": "EPSS (FIRST)"}
+                "epss": "EPSS (FIRST)", "nvd": "NVD (CPE match)"}
 
 
 def audit_md_section(prov: dict | None) -> list[str]:
@@ -553,8 +568,8 @@ def refresh_paths(out: Path, paths, command: str, now: dt.datetime | None = None
 def command_label(args) -> str:
     """`issues`, `secrets resolve`, `hosts check`, `vex add`, `cra check`, `incident --vex`, …"""
     parts = [str(args.command)]
-    for attr in ("secrets_command", "hosts_command", "vex_command", "cra_command", "assess_command",
-                 "code_command"):
+    for attr in ("secrets_command", "hosts_command", "vex_command", "cra_command", "case_command", "csaf_command",
+                 "techdoc_command", "assess_command", "code_command"):
         sub = getattr(args, attr, None)
         if sub:
             parts.append(str(sub))

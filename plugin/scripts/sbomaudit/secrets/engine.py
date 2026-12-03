@@ -17,8 +17,9 @@ from pathlib import Path
 
 from sbomaudit import gitio, preflight
 from sbomaudit.errors import EngineError
+from sbomaudit.paths import PLUGIN_ROOT
 
-RULES_PATH = Path(__file__).resolve().parents[3] / "secrets" / "gitleaks.toml"   # parents[3] = plugin root
+RULES_PATH = PLUGIN_ROOT / "secrets" / "gitleaks.toml"
 BETTERLEAKS_ENV = {"BETTERLEAKS_VALIDATE": "false", "BETTERLEAKS_ANALYZE": "false"}
 CANDIDATES = (("gitleaks", "8."), ("betterleaks", "1."), ("betterleaks-v1", "1."))
 VERSION_TIMEOUT = 30

@@ -8,8 +8,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import gitio
+from .paths import TEMPLATES
 
-TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "templates" / "evidence"
+TEMPLATE_DIR = TEMPLATES / "evidence"
 FOLDER_DOCS = ("CLAUDE.md", "README.md")
 _MARKER_RE = re.compile(r"^<!--\s*sbom-audit-template\s+v(\d+)\s*-->\s*$")
 _GITHUB_URL_RES = (

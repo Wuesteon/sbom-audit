@@ -9,7 +9,7 @@ from . import __version__, config, gitio
 from .errors import ConfigError
 
 COMMANDS = ("setup", "run", "scan", "audit", "lookup", "incident", "vex", "status", "issues", "secrets", "hosts", "code", "settings",
-            "assess", "report", "cra", "releases", "import", "sbom", "verify")
+            "assess", "report", "cra", "releases", "import", "sbom", "verify", "csaf")
 WRITING_COMMANDS = ("setup", "run", "scan", "audit", "vex", "issues", "secrets", "hosts", "assess", "report", "cra",
                     "import")
 EXIT_READ_ONLY = 5
@@ -134,6 +134,9 @@ def build_parser() -> argparse.ArgumentParser:
     add_cra_args(sub.add_parser("cra", parents=[common],
                                 help="EU Cyber Resilience Act readiness per configured product ([cra.products]): "
                                      "evidence present, missing or stale; starter documents"), common)
+    add_csaf_args(sub.add_parser("csaf", parents=[common],
+                                 help="CSAF 2.0 advisories from the evidence: build one per product and vulnerability, "
+                                      "list them, validate any CSAF file (uploads nothing)"), common)
     add_sbom_args(sub.add_parser("sbom", parents=[common],
                                  help="SBOM quality: structural check and data-field coverage (writes nothing)"),
                   common)
@@ -168,6 +171,105 @@ def add_cra_args(p: argparse.ArgumentParser, common: argparse.ArgumentParser) ->
     init_p.add_argument("--lang", default=None, choices=("en", "de"),
                         help="template language (default: [report] language in the config, else en)")
     init_p.add_argument("--yes", action="store_true", help="write the planned files (after the user confirmed)")
+    case_p = cra_sub.add_parser("case", parents=[common],
+                                help="Art. 14 reporting cases: the record, the deadlines and the SRP sheet")
+    case_sub = case_p.add_subparsers(dest="case_command", metavar="action")
+    case_sub.required = True
+    yes = "write it (after the user confirmed); without it only the plan is printed"
+    by = "who records it (default: the git identity)"
+    open_p = case_sub.add_parser("open", parents=[common], help="open a case for an actively exploited "
+                                 "vulnerability or a severe incident in a product")
+    open_p.add_argument("product", help="a project listed under [cra.products]")
+    subject = open_p.add_mutually_exclusive_group(required=True)
+    subject.add_argument("--vuln", default=None, metavar="ID", help="advisory id: CVE-, GHSA-, EUVD-, OSV ids")
+    subject.add_argument("--incident", default=None, metavar="TITLE", help="a severe incident's short title")
+    open_p.add_argument("--aware", required=True, metavar="TIME",
+                        help="when the manufacturer became aware: ISO 8601 with a time zone, or now")
+    open_p.add_argument("--by", default=None, help=by)
+    open_p.add_argument("--yes", action="store_true", help=yes)
+    decide_p = case_sub.add_parser("decide", parents=[common], help="the manufacturer's decision whether the "
+                                   "case is reportable; the latest decision counts")
+    decide_p.add_argument("case", help="case id or <product>/<case id>")
+    decide_p.add_argument("decision", choices=("reportable", "not_reportable"))
+    decide_p.add_argument("--reason", required=True, help="why (kept in case.json, never in log.md)")
+    decide_p.add_argument("--by", default=None, help=by)
+    decide_p.add_argument("--yes", action="store_true", help=yes)
+    record_p = case_sub.add_parser("record", parents=[common], help="a step happened: a submission, the measure "
+                                   "available, users informed")
+    record_p.add_argument("case", help="case id or <product>/<case id>")
+    record_p.add_argument("step", choices=("early_warning", "notification", "final_report", "measure_available",
+                                           "users_informed"))
+    record_p.add_argument("--at", default="now", metavar="TIME", help="when: ISO 8601 with a time zone, or now "
+                          "(default)")
+    record_p.add_argument("--reference", default=None, help="the SRP's reference for a submission")
+    record_p.add_argument("--correct", action="store_true", help="replace an earlier record of the step (the "
+                          "earlier event is kept)")
+    record_p.add_argument("--by", default=None, help=by)
+    record_p.add_argument("--yes", action="store_true", help=yes)
+    list_p = case_sub.add_parser("list", parents=[common], help="open cases and their next deadline")
+    list_p.add_argument("--all", action="store_true", help="closed cases too")
+    list_p.add_argument("--json", action="store_true")
+    show_p = case_sub.add_parser("show", parents=[common], help="deadlines and the SRP fields still empty")
+    show_p.add_argument("case", help="case id or <product>/<case id>")
+    show_p.add_argument("--json", action="store_true")
+    add_techdoc_args(cra_sub, common)
+
+
+def add_techdoc_args(cra_sub, common: argparse.ArgumentParser) -> None:
+    """`cra techdoc`: the Annex VII technical documentation bundle per product and release (techdoc.py)."""
+    td_p = cra_sub.add_parser("techdoc", parents=[common],
+                              help="technical documentation bundle per product and release (Art. 31, Annex VII): "
+                                   "export, verify, list")
+    td_sub = td_p.add_subparsers(dest="techdoc_command", metavar="action")
+    td_sub.required = True
+    exp_p = td_sub.add_parser("export", parents=[common],
+                              help="copy the release's evidence into cra/<product>/techdoc/<release>/ with "
+                                   "TECHDOC.md, bundle.json and SHA256SUMS (plan without --yes; never overwrites)")
+    exp_p.add_argument("product", help="a project listed under [cra.products]")
+    exp_p.add_argument("--release", default=None, metavar="TAG",
+                       help="a release tag under audit (default: the product's branch, labelled with today's date)")
+    exp_p.add_argument("--tar", action="store_true",
+                       help="also write a deterministic <bundle>.tar.gz and its .sha256 next to the folder")
+    exp_p.add_argument("--yes", action="store_true", help="write the bundle (after the user confirmed)")
+    ver_p = td_sub.add_parser("verify", parents=[common],
+                              help="recompute the SHA-256 of every file in a bundle (exit 1 changed or missing, "
+                                   "2 unreadable; writes nothing)")
+    ver_p.add_argument("bundle", help="a bundle folder, its .tar.gz, or <product>/<label>")
+    ver_p.add_argument("--json", action="store_true")
+    lst_p = td_sub.add_parser("list", parents=[common], help="the bundles written so far (writes nothing)")
+    lst_p.add_argument("--product", default=None, help="only this product")
+    lst_p.add_argument("--json", action="store_true")
+
+
+def add_csaf_args(p: argparse.ArgumentParser, common: argparse.ArgumentParser) -> None:
+    csaf_sub = p.add_subparsers(dest="csaf_command", metavar="action")
+    csaf_sub.required = True
+    build_p = csaf_sub.add_parser("build", parents=[common],
+                                  help="build or update the CSAF document of one vulnerability in one project "
+                                       "(plan without --yes)")
+    build_p.add_argument("project", help="a project (its [cra.products] name is used when configured)")
+    build_p.add_argument("vuln", help="advisory id: CVE-, GHSA-, OSV ids")
+    build_p.add_argument("--status", default="draft", choices=("draft", "interim", "final"),
+                         help="tracking status (default draft; interim and final are listed in index.txt)")
+    build_p.add_argument("--category", default="csaf_security_advisory",
+                         choices=("csaf_security_advisory", "csaf_vex"), help="CSAF profile")
+    build_p.add_argument("--title", default=None, help="document title (default: product, id and summary)")
+    build_p.add_argument("--description", default=None, help="your description note (required when the advisory "
+                         "has no summary in audit.json)")
+    build_p.add_argument("--remediation", default=None, help="your remediation text for affected products without "
+                         "a fixed release")
+    build_p.add_argument("--remediation-category", default=None,
+                         choices=("mitigation", "no_fix_planned", "none_available", "vendor_fix", "workaround"))
+    build_p.add_argument("--summary", default=None, help="revision history summary (default: what changed)")
+    build_p.add_argument("--sign", default=None, metavar="KEY", help="sign with gpg and this key id (.asc); "
+                         "without it the document is unsigned")
+    build_p.add_argument("--yes", action="store_true", help="write it (after the user confirmed)")
+    list_p = csaf_sub.add_parser("list", parents=[common], help="the CSAF documents under csaf/")
+    list_p.add_argument("--json", action="store_true")
+    val_p = csaf_sub.add_parser("validate", parents=[common], help="run the CSAF 2.0 mandatory tests sbom-audit "
+                                "implements on CSAF files (default: every document under csaf/); exit 1 on failures")
+    val_p.add_argument("files", nargs="*", help="CSAF JSON files")
+    val_p.add_argument("--json", action="store_true")
 
 
 def add_import_args(p: argparse.ArgumentParser) -> None:
@@ -379,6 +481,11 @@ def _cra(args) -> int:
     return cra.cli(args)
 
 
+def _csaf(args) -> int:
+    from . import csaf
+    return csaf.cli(args)
+
+
 def _verify(args) -> int:
     from . import manifest
     return manifest.cli_verify(args)
@@ -411,6 +518,12 @@ def _writes(args) -> bool:
         return not args.dry_run
     if args.command == "cra" and args.cra_command == "init":
         return bool(args.yes)
+    if args.command == "cra" and args.cra_command == "techdoc":
+        return args.techdoc_command == "export" and bool(args.yes)
+    if args.command == "cra" and args.cra_command == "case":
+        return args.case_command in ("open", "decide", "record") and bool(args.yes)
+    if args.command == "csaf":
+        return args.csaf_command == "build" and bool(args.yes)
     if args.command == "issues":
         from . import issues
         return not issues.is_query(args)
@@ -453,7 +566,7 @@ HANDLERS: dict[str, object] = {"setup": _setup, "scan": _scan, "vex": _vex, "run
                                "status": _status, "issues": _issues, "secrets": _secrets, "hosts": _hosts,
                                "code": _code, "settings": _settings, "assess": _assess, "report": _report,
                                "cra": _cra, "releases": _releases, "import": _import, "sbom": _sbom,
-                               "verify": _verify}
+                               "verify": _verify, "csaf": _csaf}
 
 
 if __name__ == "__main__":

@@ -12,6 +12,12 @@ python3 $CLI --help
 python3 $CLI <command> --help
 ```
 
+Installed instead of a checkout, the same CLI is the `sbom-audit` command (`sbom-audit <command>` for
+`python3 $CLI <command>`): `pipx install git+https://github.com/Wuesteon/sbom-audit@sbom-audit--v<version>`,
+or the container `docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work
+ghcr.io/wuesteon/sbom-audit:<version> <command>`, which carries git, syft, osv-scanner and gitleaks
+(see `docs/without-claude-code.md`).
+
 Run it from the folder that holds the user's repositories, or pass `--out <path>/security`. It writes only
 into `security/` unless a command below says otherwise. Required tools: `git`, `syft`, `osv-scanner`;
 `gitleaks` for the secrets scan (without it the scan reports `skipped`, never clean); `gh` for GitHub reads.
@@ -31,6 +37,8 @@ into `security/` unless a command below says otherwise. Required tools: `git`, `
 | SBOM validity and data-field coverage | `sbom check [<path> \| --project <p> [--branch <b>]] [--json]` | nothing |
 | CRA readiness per product | `cra check` (only products under `[cra.products]`; also part of `run`) | `security/CRA.md`, `security/cra.json` |
 | CRA starter documents | `cra init <project>` (plan), then `cra init <project> --yes` after confirmation | new files in `security/cra/<project>/`, never overwrites |
+| CRA technical documentation bundle (Annex VII) | `cra techdoc export <project> --release <tag>` (plan), then `--yes` after confirmation; `cra techdoc verify <project>/<label>`, `cra techdoc list` | `security/cra/<project>/techdoc/<label>/` (a new folder each time, never overwrites; `--tar` adds a `.tar.gz`); verify and list write nothing |
+| CSAF 2.0 advisory | `csaf build <project> <vuln-id> [--status draft\|interim\|final] [--category csaf_vex]` (plan), then the same with `--yes` after confirmation; `csaf list`, `csaf validate [<file>]` | `security/csaf/` (document, `.sha256`, `.sha512`, `index.txt`, `changes.csv`, `provider-metadata.json`); uploads nothing |
 | Check the reports are what the run wrote | `verify [--json]` (recomputes the SHA-256 of every file in `manifest.json`) | nothing |
 | Assessment draft by a model | `assess draft --dry-run`, then `assess draft` (needs `[assess]`, see below) | `reports/<date>-assessment-proposal.md` |
 

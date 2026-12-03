@@ -216,7 +216,7 @@
 <header class="hero">
   <div class="hero-top">
     <h1>sbom-audit</h1>
-    <span class="ver">Claude Code plugin, version 1.4.2</span>
+    <span class="ver">Claude Code plugin, version 1.5.0</span>
   </div>
   <p class="lede">Know what every repository in a folder is built from, and whether today's advisory touches it.</p>
   <p>It reads the committed branches of every repo (<code>main</code> and <code>dev</code> by default), never your working copy, writes one software bill of materials per project and branch, checks it against the public vulnerability databases, and leaves the evidence in a <code>security/</code> folder with its own history. Claude does the part the databases cannot: the sweep for incidents that are too fresh, the triage, and a written assessment with actions per project.</p>
@@ -366,10 +366,17 @@
       </div>
     </div>
     <div class="cmd">
+      <svg viewBox="0 0 28 28" aria-hidden="true"><path class="fill" d="M7 4h11l4 4v16H7z"/><path d="M7 4h11l4 4v16H7z"/><path d="M11 13h7M11 17h7M11 21h4"/><circle class="accent" cx="19" cy="21" r="2"/></svg>
+      <div>
+        <h3>/sbom-audit:cra</h3>
+        <p>Optional, for the products you place on the EU market. <code>check</code> shows the Cyber Resilience Act evidence per obligation, with its article: present, missing, stale or yours to decide. <code>init</code> writes starter documents with blanks for your answers. <code>case</code> keeps an Art. 14 reporting case for an actively exploited vulnerability or a severe incident: the 24 h, 72 h and final-report deadlines, your decision and each submission, and a sheet with every field of ENISA's reporting platform, filled from the audit where it can be. <code>techdoc export</code> collects a release's evidence into a hashed, never-overwritten technical documentation bundle in Annex VII order and names what only you can supply. <code>csaf build</code> writes a CSAF 2.0 advisory for <code>/.well-known/csaf/</code>, checked against the standard's mandatory tests. Every write follows a plan you confirm. It never says a product is compliant, never decides whether something is reportable, and uploads nothing.</p>
+      </div>
+    </div>
+    <div class="cmd">
       <svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="10"/><path class="accent" d="M14 8v6l4 2"/></svg>
       <div>
         <h3>Session reminder</h3>
-        <p>A hook prints one line from <code>security/status.json</code> when a session starts: a failed or overdue run, a missed weekly schedule, open class A secrets, new KEV or CRITICAL/HIGH findings. It never runs anything on its own.</p>
+        <p>A hook prints one line from <code>security/status.json</code> when a session starts: a failed or overdue run, a CRA reporting deadline that is overdue or due within 24 hours, a missed weekly schedule, open class A secrets, new KEV or CRITICAL/HIGH findings. It never runs anything on its own.</p>
       </div>
     </div>
   </div>
@@ -399,7 +406,7 @@
     <li>
       <div>
         <h3>Enrich</h3>
-        <p>The CISA catalogue of known exploited vulnerabilities marks what is used in real attacks. FIRST's EPSS scores estimate how likely a CVE is to be exploited in the next 30 days; a MEDIUM or LOW finding in production or a supported release at or above 10% moves up to the critical and high rank, and a score never moves anything down. endoflife.date dates every runtime and base image. npm, PyPI and JSR say how many major versions behind each direct dependency is. A lookup that fails is reported as failed, retried next run, and never shown as clean.</p>
+        <p>The CISA catalogue of known exploited vulnerabilities marks what is used in real attacks. FIRST's EPSS scores estimate how likely a CVE is to be exploited in the next 30 days; a MEDIUM or LOW finding in production or a supported release at or above 10% moves up to the critical and high rank, and a score never moves anything down. endoflife.date dates every runtime and base image. npm, PyPI and JSR say how many major versions behind each direct dependency is. Opt-in, NVD's CPE data covers C/C++ libraries and binaries OSV cannot match, each match marked with the CPE used and its confidence. A lookup that fails is reported as failed, retried next run, and never shown as clean.</p>
       </div>
     </li>
     <li>
@@ -480,6 +487,7 @@
       <tr><td>osv.dev</td><td>osv-scanner during every run; <code>api.osv.dev/v1/vulns/&lt;id&gt;</code> during <code>incident</code></td><td>package names and versions; the advisory id; in host mode, each server's Debian/Ubuntu package names and versions</td></tr>
       <tr><td>www.cisa.gov</td><td>once per 24 hours</td><td>nothing; the catalogue is downloaded</td></tr>
       <tr><td>epss.empiricalsecurity.com</td><td>once per 24 hours, unless <code>[epss] enabled = false</code></td><td>nothing; the complete daily EPSS file is downloaded</td></tr>
+      <tr><td>services.nvd.nist.gov</td><td>only with <code>[nvd] enabled = true</code>, once per C/C++ or binary component per 24 hours</td><td>the CPE vendor and product name, such as <code>openssl:openssl</code>; no version, no project; your API key in a header if you set one</td></tr>
       <tr><td>endoflife.date</td><td>once per runtime cycle per 24 hours; in host mode, once per server OS release</td><td>product and cycle, such as <code>nodejs/20</code></td></tr>
       <tr><td>registry.npmjs.org, pypi.org, jsr.io</td><td>once per direct dependency per 24 hours</td><td>the package name</td></tr>
       <tr><td>api.github.com</td><td>Dependabot and secret-scanning status reads, the visibility check of the evidence repository's remote, <code>[discovery]</code> listing and clones, <code>setup --enable-dependabot</code> after confirmation; in host mode, the releases endpoint for known binaries</td><td>the repository name</td></tr>
@@ -502,11 +510,17 @@ cd ~/projects &amp;&amp; claude       <span class="c"># the folder that holds yo
 <span class="c"># then, inside Claude Code:</span>
 /sbom-audit:setup --init-git  <span class="c"># once</span>
 /sbom-audit:run               <span class="c"># a few minutes; ends with STATUS.md and an assessment</span></code></pre>
+  <p>Without Claude Code, in a shell, another agent or CI: install the same CLI with pipx, or use the container, which brings git, syft, osv-scanner and gitleaks at pinned, checksum-verified versions and runs as a non-root user. GitHub Actions and GitLab CI templates are in <code>plugin/templates/</code>; see <a href="https://github.com/Wuesteon/sbom-audit/blob/main/docs/without-claude-code.md">without Claude Code</a>.</p>
+<pre><code>pipx install "git+https://github.com/Wuesteon/sbom-audit@sbom-audit--v1.5.0"
+sbom-audit setup &amp;&amp; sbom-audit run
+
+docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work \
+  ghcr.io/wuesteon/sbom-audit:1.5.0 run</code></pre>
   <p class="muted" style="font-size:15px;">Exit codes of <code>run</code>: 0 clean, 1 findings present, 2 a source failed and its section is empty rather than clean, 3 a malformed VEX file, 4 a required tool is missing, checked before anything is written, 5 read-only mode (<code>SBOM_AUDIT_READ_ONLY=1</code>), nothing written.</p>
 </section>
 
 <footer>
-  <span>sbom-audit 1.4.2, MIT licence</span>
+  <span>sbom-audit 1.5.0, MIT licence</span>
   <span><a href="https://github.com/Wuesteon/sbom-audit">github.com/Wuesteon/sbom-audit</a></span>
   <span><a href="https://github.com/Wuesteon/sbom-audit/blob/main/docs/reference.md">Reference</a></span>
   <span>Nils Weiser, <a href="https://waiser.dev">waiser.dev</a></span>

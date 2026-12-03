@@ -20,10 +20,11 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import sbomquality
+from . import sbomquality, srp
 from . import hint as cli_hint
 from .cache import atomic_write
 from .errors import ConfigError
+from .paths import TEMPLATES
 
 CRA_FILE = "CRA.md"
 CRA_JSON = "cra.json"
@@ -34,7 +35,7 @@ DEFAULT_REVIEW_DAYS = 365
 DEFAULT_AUDIT_MAX_AGE_DAYS = 8                 # a weekly schedule plus a day
 WELL_KNOWN_TIMEOUT = 10
 WELL_KNOWN_MAX_BYTES = 64 * 1024
-TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "templates" / "cra"
+TEMPLATE_DIR = TEMPLATES / "cra"
 LANGUAGES = ("en", "de")
 # First line of every starter document; while it is there, the document counts as not filled in.
 STARTER_MARK = "sbom-audit cra starter"
@@ -117,6 +118,10 @@ class Product:
     name: str
     branch: str | None = None
     url: str | None = None
+    member_states: tuple[str, ...] = ()        # SRP field 5, ISO 3166 alpha-2
+    type: str | None = None                    # SRP field 8: default | important | critical
+    klass: str | None = None                   # SRP field 9: I | II
+    category: str | None = None                # SRP field 10
 
 
 @dataclass
@@ -125,6 +130,7 @@ class CraConfig:
     review_interval_days: int = DEFAULT_REVIEW_DAYS
     audit_max_age_days: int = DEFAULT_AUDIT_MAX_AGE_DAYS
     check_well_known: bool = False
+    main_establishment: str | None = None      # the Member State whose CSIRT coordinates (Art. 14(7))
 
 
 def _origin(url: str, where: str) -> str:
@@ -156,7 +162,9 @@ def load_config(out: Path) -> CraConfig:
     cfg = CraConfig(
         review_interval_days=_int(raw.get("review_interval_days", DEFAULT_REVIEW_DAYS), "[cra] review_interval_days", 1),
         audit_max_age_days=_int(raw.get("audit_max_age_days", DEFAULT_AUDIT_MAX_AGE_DAYS), "[cra] audit_max_age_days", 1),
-        check_well_known=_bool(raw.get("check_well_known", False), "[cra] check_well_known"))
+        check_well_known=_bool(raw.get("check_well_known", False), "[cra] check_well_known"),
+        main_establishment=_state(raw["main_establishment"], "[cra] main_establishment")
+        if "main_establishment" in raw else None)
     products = raw.get("products", {})
     if not isinstance(products, dict):
         raise ConfigError("[cra.products] must be a table")
@@ -167,8 +175,27 @@ def load_config(out: Path) -> CraConfig:
         name = _str(opts["name"], f"{where} name") if "name" in opts else key
         branch = _str(opts["branch"], f"{where} branch") if "branch" in opts else None
         url = _origin(_str(opts["url"], f"{where} url"), f"{where} url") if "url" in opts else None
-        cfg.products.append(Product(key=key, name=name, branch=branch, url=url))
+        states = opts.get("member_states", [])
+        if not isinstance(states, list):
+            raise ConfigError(f"{where} member_states must be a list such as [\"DE\", \"AT\"]")
+        member_states = tuple(dict.fromkeys(_state(s, f"{where} member_states") for s in states))
+        ptype = opts.get("type")
+        if ptype is not None and ptype not in srp.PRODUCT_TYPES:
+            raise ConfigError(f"{where} type must be one of {', '.join(srp.PRODUCT_TYPES)}")
+        klass = opts.get("class")
+        if klass is not None and (klass not in srp.PRODUCT_CLASSES or ptype != "important"):
+            raise ConfigError(f'{where} class must be "I" or "II", and only with type = "important"')
+        category = _str(opts["category"], f"{where} category") if "category" in opts else None
+        cfg.products.append(Product(key=key, name=name, branch=branch, url=url, member_states=member_states,
+                                    type=ptype, klass=klass, category=category))
     return cfg
+
+
+def _state(value, where: str) -> str:
+    code = srp.member_state(value) if isinstance(value, str) else None
+    if code is None:
+        raise ConfigError(f"{where}: {value!r} is not an EU Member State code (ISO 3166 alpha-2, such as DE)")
+    return code
 
 
 # --------------------------------------------------------------------------- reading evidence
@@ -423,6 +450,20 @@ def check_product(cfg, ccfg: CraConfig, product: Product, out: Path, *, audit: d
             f"{kev} open KEV finding(s) in this product: decide whether it is an actively exploited vulnerability "
             f"in the product (Art. 3(42)); if so the 24-hour early warning of Art. 14(2)(a) applies, see "
             f"{CRA_DIR}/{product.key}/art14-procedure.md")
+    from . import cases
+    rows = cases.product_rows(out, product.key)
+    res["cases"] = rows
+    open_rows = [r for r in rows if not r["closed"]]
+    if open_rows:
+        note = (note + "; " if note else "") + "open reporting case(s): " + ", ".join(
+            r["id"] + (f" ({cases.STEP_WORDS[r['next_step']]} {r['state']}"
+                       + (f" {cases.fmt(cases._read_time(r['due']))}" if r["due"] else "") + ")"
+                       if r["next_step"] else "") for r in open_rows)
+    uncovered = cases.kev_without_case(out, product, audit)
+    if uncovered:
+        note = (note + "; " if note else "") + ", ".join(uncovered) + (" has" if len(uncovered) == 1 else " have") \
+            + " no reporting case (not a decision: if it is actively exploited in the product and you are aware, " \
+              f"`cra case open {product.key} --vuln <id> --aware <time>`)"
     obs.append(_ob("reporting", status, evidence, note))
     # SBOM and the audit
     sbom = f"sbom/{product.key}/{res['branch'].replace('/', '__')}.cdx.json" if res["branch"] else None
@@ -481,7 +522,15 @@ def check_product(cfg, ccfg: CraConfig, product: Product, out: Path, *, audit: d
                              + ", ".join(str(x) for x in r["eol_unknown"][:5]))
         obs.append(_ob("released_versions", "present", [RELEASES_JSON], "; ".join(notes)))
     for oid in MANUFACTURER:
-        obs.append(_ob(oid, "manufacturer"))
+        if oid == "technical_documentation":        # the latest `cra techdoc export` bundle, if any
+            from . import techdoc
+            obs.append(_ob(oid, "manufacturer", *techdoc.latest_note(out, product.key)))
+            continue
+        note = ""
+        if oid == "advisories":          # the CSAF documents found; publishing stays with the manufacturer
+            from . import csaf
+            note = csaf.cra_note(out, product)
+        obs.append(_ob(oid, "manufacturer", note=note))
     return res
 
 
@@ -556,6 +605,12 @@ def try_check(cfg, out: Path, say=print) -> list[Path]:
             return []
         doc = check(cfg, out)
         paths = write(out, doc)
+        from . import cases
+        paths += cases.refresh(out)
+        for key, p in doc["products"].items():
+            for vid in cases.kev_without_case(out, next(x for x in load_config(out).products if x.key == key)):
+                say(f"cra: {key}: KEV {vid} has no reporting case; not a decision: if it is actively exploited "
+                    f"and you are aware, open one (cra case open {key} --vuln {vid} --aware <time>)")
         n = sum(1 for p in doc["products"].values() for o in p["obligations"] if o["status"] in ("missing", "stale"))
         say(f"cra: readiness for {len(doc['products'])} product(s) in {CRA_FILE}, {n} item(s) missing or stale")
         return paths
@@ -606,6 +661,12 @@ def cli(args) -> int:
     import sys
     from . import config
     out = Path(args.out)
+    if args.cra_command == "case":
+        from . import cases
+        return cases.cli(args)
+    if args.cra_command == "techdoc":
+        from . import techdoc
+        return techdoc.cli(args)
     if args.cra_command == "init":
         product = _product(out, args.product)
         lang = args.lang or config.load(out).report.language
@@ -631,7 +692,8 @@ def cli(args) -> int:
               "(nothing is assumed to be in scope)", file=sys.stderr)
         return 2
     doc = check(cfg, out)
-    for path in write(out, doc):
+    from . import cases
+    for path in write(out, doc) + cases.refresh(out):
         print(path.relative_to(out))
     for key, p in doc["products"].items():
         counts = {s: sum(1 for o in p["obligations"] if o["status"] == s) for s in STATUSES}

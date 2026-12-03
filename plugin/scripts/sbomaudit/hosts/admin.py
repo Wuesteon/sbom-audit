@@ -48,8 +48,9 @@ from pathlib import Path
 
 from ..cache import atomic_write
 from . import parse, report, store, transport
+from .. import paths
 
-TEMPLATES = Path(__file__).resolve().parents[3] / "templates" / "hosts"
+TEMPLATES = paths.TEMPLATES / "hosts"
 KEY_PREFIX = 'restrict,command="sudo -n /usr/local/lib/sbom-audit/collect" '
 PRF_MARKER = "@@SBOM_AUDIT_LYNIS_PRF@@"
 PAYLOAD_END = "SBOM_AUDIT_PAYLOAD_END"

@@ -8,3 +8,8 @@ evals/results/
 
 # temporary `cp -R evals plugin/evals` for `claude plugin eval plugin` (CONTRIBUTING.md); never committed
 plugin/evals
+
+# Python packaging output (pyproject.toml, `python3 -m build`)
+/build/
+/dist/
+*.egg-info/

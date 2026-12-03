@@ -12,17 +12,73 @@ a model.
 
 ## 1. Install
 
-Requirements: Python 3.11 or newer, git, macOS or Linux.
+Requirements: Python 3.11 or newer, git, macOS or Linux. Pick one of four ways; the commands below write
+`python3 $CLI`, which is `sbom-audit` after a pipx install and `docker run … <image>` in the container.
+
+### pipx (or pip)
 
 ```bash
 brew install syft osv-scanner gitleaks        # or the release binaries from each project's GitHub page
-# gh is optional: only for GitHub status reads, the evidence repository visibility check and [discovery]
+pipx install "git+https://github.com/Wuesteon/sbom-audit@sbom-audit--v1.5.0"
+sbom-audit --version                          # below, read `python3 $CLI` as `sbom-audit`
+```
+
+The wheel is also attached to every GitHub release (`pipx install ./sbom_audit-<version>-py3-none-any.whl`).
+It needs nothing beyond the standard library; the templates (`cra init`, the guard, the host scripts) are
+inside the package. `pipx upgrade` does not move to a new tag: run `pipx install --force` with the new tag.
+
+### Container
+
+The image carries Python, git, syft, osv-scanner and gitleaks at the versions the CI templates pin
+(each download checksum-verified at build time). It runs as an unprivileged user, its entry point is
+`sbom-audit`, and it expects the folder that holds your repositories at `/work`:
+
+```bash
+cd ~/code                                     # the folder with your git repositories
+alias sbom-audit='docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work ghcr.io/wuesteon/sbom-audit:1.5.0'
+sbom-audit --version
+sbom-audit setup
+sbom-audit run --no-fetch
+```
+
+- Mount only `/work`; the evidence lands in `./security/` on the host as with a local install.
+- `--user "$(id -u):$(id -g)"` keeps the files yours (on Linux; Docker Desktop maps ownership itself).
+- Tokens are passed at run time: `-e GH_TOKEN -e SBOM_AUDIT_SECRETS_KEY`. Fetching over SSH needs your
+  agent socket mounted; with `-e SBOM_AUDIT_GIT_PROTOCOL=https` and a token, or `--no-fetch`, it does not.
+- Build it yourself from a checkout: `docker build --build-arg SBOM_AUDIT_VERSION=<version> -t sbom-audit .`
+
+### Git checkout (what the Claude Code plugin runs)
+
+```bash
 git clone https://github.com/Wuesteon/sbom-audit.git ~/sbom-audit
 CLI=~/sbom-audit/plugin/scripts/sbom_audit_cli.py
 python3 $CLI --version
 ```
 
 To pin a version, check out a release tag (`git -C ~/sbom-audit checkout sbom-audit--v<version>`).
+
+### CI
+
+- **GitHub Actions:** copy `plugin/templates/github-actions/sbom-audit.yml` to
+  `.github/workflows/sbom-audit.yml` of your private evidence repository (instructions in its header).
+- **GitLab CI:** in a private GitLab project that holds `security/` (with `sbom-audit.toml` at its root),
+  include the template in `.gitlab-ci.yml` and add a pipeline schedule:
+
+  ```yaml
+  include:
+    - remote: "https://raw.githubusercontent.com/Wuesteon/sbom-audit/sbom-audit--v1.5.0/plugin/templates/gitlab-ci/sbom-audit.gitlab-ci.yml"
+  ```
+
+  The job runs on schedules and manual pipelines only, in the container image. GitLab repositories to
+  audit go in the CI/CD variable `SBOM_AUDIT_GITLAB_PROJECTS` (`group/app group/api`, cloned with the job
+  token; allow this project in each one's job token allowlist); GitHub repositories as
+  `github = "owner/repo"` in `sbom-audit.toml` with a read-only `GH_TOKEN`. Optional masked variables:
+  `SBOM_AUDIT_SECRETS_KEY`, and `SBOM_AUDIT_PUSH_TOKEN` (project access token, `write_repository`) to
+  commit the evidence back; without it the evidence is kept as job artifacts (Developer access, 30 days).
+  Exit 0 passes, 1 (findings) passes with a warning, 2 (a source failed), 3 (bad VEX file) and
+  4 (tool missing) fail the job. Runners that cannot pull from ghcr.io: override the job with
+  `sbom-audit: { extends: .sbom-audit-without-image }`, which installs the pinned tools (checksum-verified)
+  and sbom-audit from the release tag into the Python image.
 
 ## 2. Set up
 
@@ -117,7 +173,7 @@ vulnerabilities when its purl type is one OSV knows.
 - **Weekly schedule:** `python3 $CLI setup --schedule weekly` installs a launchd agent (macOS) or a
   systemd user timer (Linux) that runs the plain CLI `run`. See [Limitations](limitations.md) for what
   has not been tested.
-- **CI:** `plugin/templates/github-actions/sbom-audit.yml`.
+- **CI:** GitHub Actions or GitLab CI, see [Install, CI](#ci).
 - **Assessment draft:** configure `[assess]` (any OpenAI-compatible endpoint), check the request with
   `python3 $CLI assess draft --dry-run`, then `python3 $CLI assess draft`. It writes a proposal and
   records nothing.
