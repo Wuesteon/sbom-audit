@@ -125,6 +125,14 @@ these hold:
   **Closed in 1.3.1:** the CLI now starts the real git behind the shim (`gitio.use_real_git`); rerun
   2026-11-23: `assess` 1.00 with the plugin (3 of 3 runs) on the same host.
 
+Results for 1.5.0, 2026-12-03 (three runs per arm), with/without the plugin: `assess` 1.00/0.83,
+`hosts` 1.00/0.33, `incident` 0.83/0.75, `lookup` 0.89/0.56, `run` 1.00/0.07, `secrets` 0.92/0.50,
+`setup` 1.00/0.33 (mean Δ +0.47). No exception. The runs below 1.00: two `incident` runs (0.75) that gave
+the right verdict and named `shop-web`, but answered from the reports without calling the CLI (the
+incident skill is unchanged since 1.4.2, where all three runs called it); one `lookup` run (0.67) whose
+answer the judge rejected 2 to 1, with the CLI called and both projects named; two `secrets` runs (0.88)
+that read `SECRETS.md` with a shell command, not the Read tool.
+
 Results for 1.4.2, 2026-11-24 (three runs per arm), with/without the plugin: `assess` 1.00/0.83,
 `hosts` 0.83/0.33, `incident` 1.00/0.75, `lookup` 1.00/0.67, `run` 1.00/0.07, `secrets` 0.92/0.50,
 `setup` 1.00/0.33 (mean Δ +0.47). No exception. The runs below 1.00: one `hosts` run (0.50) whose answer
@@ -201,9 +209,19 @@ also finds the call site but starts no verifier agent.
    `plugin/scripts/sbomaudit/__init__.py`.
 2. Add a `## <version> — <date>` section at the top of `CHANGELOG.md`. The release notes are taken
    from it.
+   `pyproject.toml` has no version of its own: the wheel reads it from `sbomaudit/__init__.py`.
 3. Update `SBOM_AUDIT_REF` in `plugin/templates/github-actions/sbom-audit.yml`, refresh its action SHA
-   pins, and update `docs/index.html` if the feature set changed. The pinned tool versions
-   (`SYFT_VERSION`, `OSV_SCANNER_VERSION`, `GITLEAKS_VERSION`) follow the tool pin policy:
+   pins, and update `docs/index.html` if the feature set changed. In
+   `plugin/templates/gitlab-ci/sbom-audit.gitlab-ci.yml` update `SBOM_AUDIT_REF`, the image tag in
+   `SBOM_AUDIT_IMAGE` and the version in the `include` URL of the header comment, and the versions in the install commands of
+   `docs/without-claude-code.md`, `README.md` and `docs/index.html`;
+   `tests/test_packaging.py` fails while any of them names another version. The pinned tool versions
+   (`SYFT_VERSION`, `OSV_SCANNER_VERSION`, `GITLEAKS_VERSION`) live in three files that must agree
+   (`tests/test_packaging.py` checks): the GitHub Actions template, the GitLab CI template and the `ARG`s in
+   `Dockerfile`. The base image digest in `Dockerfile` (`PYTHON_IMAGE`, also the image of the GitLab
+   `.sbom-audit-without-image` job) is refreshed with
+   `docker pull python:<version>-slim-bookworm && docker image inspect --format '{{json .RepoDigests}}' python:<version>-slim-bookworm`.
+   The tool pins follow the tool pin policy:
    - Bump a pin no earlier than 14 days after that tool version was released (the date of its GitHub
      release). A newer release that is younger waits for the next release of the plugin.
    - Keep the checksum check: every download is verified against its release's checksum file
@@ -212,8 +230,15 @@ also finds the call site but starts no verifier agent.
      three install steps and the scan pass.
 4. Make sure the tests are green, `validate` is clean, and every eval case scores ≥ 0.8 or is a
    recorded exception under the rule in [Evals](#evals).
+   Build the packages once locally: `python3 -m build --outdir /tmp/sbom-audit-dist .` (then delete the
+   folder), `pipx install /tmp/sbom-audit-dist/*.whl` into a throwaway `PIPX_HOME`, and
+   `docker build -t sbom-audit:rc .` followed by `docker run --rm sbom-audit:rc --version`.
 5. Tag and push: `claude plugin tag --push` (try `--dry-run` first). It creates
-   `sbom-audit--v<version>`, and CI publishes a GitHub release from that tag.
+   `sbom-audit--v<version>`, and CI publishes a GitHub release from that tag with the wheel, the sdist
+   and `SHA256SUMS` attached (`ci.yml`, job `release`). `release.yml` builds the container on an amd64
+   and an arm64 runner and pushes `ghcr.io/wuesteon/sbom-audit:<version>` and `:latest`. The first push
+   creates the package as private: set it to public once (GitHub, Packages, sbom-audit, Package
+   settings), or `docker pull` and the GitLab template fail for everyone else.
 6. Update installed copies: `claude plugin update sbom-audit@wuesteon-plugins`.
 
 ## Manual headless checks

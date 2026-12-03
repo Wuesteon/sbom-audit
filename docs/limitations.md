@@ -51,9 +51,27 @@ identifiers in the SBOM are not used for matching.
 
 So an imported C/C++ SBOM is inventoried, but its components are **listed, not checked**. `AUDIT.md`
 counts them as "Packages OSV cannot match (generic, GitHub, Conan, vcpkg), not checked for
-vulnerabilities" and names them per branch under Notes. Checking them needs CPE/NVD matching, which
-the plugin does not do. Until it does, check C libraries against the NVD or your vendor's
-advisories yourself, and record the result with `vex add`.
+vulnerabilities" and names them per branch under Notes.
+
+`[nvd] enabled = true` (off by default) checks these components (`conan`, `vcpkg`, `generic`, `github`, `gitlab`, `bitbucket`) and the
+binaries Syft identifies against the NVD by CPE (see [reference.md](reference.md#nvd-cpe-matching)).
+Its limits:
+
+- The CPE is chosen by name: from your build SBOM, Syft's binary classifier or a table of about 60
+  common C libraries. Other names only have Syft's guess (vendor = product), which is often wrong and is
+  skipped unless `include_guessed = true`. A component whose name the NVD spells differently is not found.
+- Since April 15, 2026 NIST adds CPE data only to CVEs in KEV, software used by the US federal government
+  and EO 14028 critical software. Many recent CVEs have no CPE and cannot be matched; the backlog from
+  before March 1, 2026 is not scheduled either.
+- Patched builds (distribution backports, vendor forks) keep the upstream version and are reported as
+  vulnerable. Record those with `vex add`.
+- vcpkg dependencies are not in the inventory, so they are not checked. Components of an imported SBOM
+  without a purl are dropped on import and are not checked.
+- `incident` verdicts are built from OSV and do not list NVD rows; `lookup` and the reports do.
+- Versions that cannot be ordered are listed, never guessed.
+
+Without `[nvd]`, check C libraries against the NVD or your vendor's advisories yourself and record the
+result with `vex add`.
 
 ## Vendored code and submodules (any language)
 
@@ -141,6 +159,7 @@ adds.
 | Every `run` / `audit` | api.osv.dev (by osv-scanner) | package names, versions and ecosystems from the SBOMs | `matching.py` |
 | Every `run` / `audit` | www.cisa.gov | nothing; the KEV catalogue is downloaded (once per 24 h) | `enrich.py` |
 | Every `run` / `audit` and host mode, unless `[epss] enabled = false` | epss.empiricalsecurity.com | nothing; the complete daily EPSS file is downloaded (once per 24 h) | `epss.py` |
+| `run` / `audit`, only with `[nvd] enabled = true` | services.nvd.nist.gov | the CPE vendor and product of each candidate component, never the version (once per 24 h each, at most `max_requests` per run); the NVD API key in the `apiKey` header if set | `nvd.py` |
 | Every `run` / `audit` | endoflife.date | product and cycle, e.g. `nodejs/20` (once per 24 h) | `enrich.py` |
 | Every `run` / `audit` | registry.npmjs.org, pypi.org, jsr.io | the name of each direct dependency (once per 24 h) | `enrich.py` |
 | `incident` | api.osv.dev | the advisory id | `lookup.py` |

@@ -62,6 +62,10 @@ enabled = true
 enabled = true                        # false: no download, no EPSS column or rule
 promote_at = 0.10                     # a fraction (0.10 = 10%); 0 turns promotion off
 
+[nvd]                                 # optional, off by default: NVD CPE matching for C/C++ and binaries
+enabled = false
+api_key_env = "NVD_API_KEY"           # the NAME of the variable that holds the key, never the key
+
 [assess]                              # optional: assessment drafts by an OpenAI-compatible endpoint
 base_url = "https://openrouter.ai/api/v1"
 model = "openai/gpt-5.2"
@@ -216,6 +220,70 @@ keep the default threshold).
   `STATUS.md` reads `EPSS not available`. A network that blocks the host should set `enabled = false`.
 - An `audit.json` without the top-level `epss` key (written by 1.3.x, or with `enabled = false`) gives
   the same reports as 1.3.1.
+
+<a id="nvd-cpe-matching"></a>**NVD CPE matching for C/C++ and binary components (opt-in).** OSV has no
+advisories for `pkg:conan`, `pkg:vcpkg`, `pkg:generic` and `pkg:github` purls or for binaries Syft identifies by their
+bytes, so these components are otherwise listed but not checked. With `[nvd] enabled = true` the audit
+asks the NVD CVE API 2.0 for them by CPE.
+
+```toml
+[nvd]
+enabled = false              # true: query services.nvd.nist.gov during `run` / `audit`
+api_key_env = "NVD_API_KEY"  # environment variable holding an NVD API key (optional; faster, 50 requests/30 s)
+max_requests = 50            # hard cap on HTTP requests per run, 1 to 1000
+include_guessed = false      # true: also query CPEs Syft guessed from the package name (low confidence)
+```
+
+Any other key in `[nvd]` is a config error that names it. A value under a key named like `api_key` is
+refused without echoing it: the key itself never goes into the file, `audit.json`, the cache or any
+output; it is sent only in the `apiKey` request header.
+
+- **Candidates.** Components OSV cannot match (purl types `conan`, `vcpkg`, `generic`, `github`, `gitlab`,
+  `bitbucket`) and components
+  found by Syft's `binary-classifier-cataloger`, on every branch and release, with a concrete version
+  (digits first; `UNKNOWN`, `${var}`, ranges, wildcards and commit hashes are listed as not concrete and
+  skipped). The CPE comes, in this order, from an imported build SBOM (`declared`, high confidence; the most
+  specific CPE in `cpe` and the `syft:cpe23` properties wins), from Syft's binary classifier
+  (`classifier`, high), from a built-in table of about 60 common C libraries whose NVD vendor:product was
+  checked against the live API on 2026-12-03 (`curated`, high; e.g. libcurl is looked up as
+  `haxx:libcurl` and `haxx:curl`), or from Syft's guess (`guessed`, low; skipped and listed unless
+  `include_guessed = true`). Components without any CPE are listed as `no CPE`.
+- **What is sent.** One query per vendor:product (`virtualMatchString=cpe:2.3:a:<vendor>:<product>`,
+  `noRejected`, paged by 2000); never the version, project or branch. Answers are trimmed to the
+  criteria for that product and cached for 24 h in `.cache/nvd/`.
+- **Matching** is local: only `vulnerable: true` criteria of the product count (a CPE named only as the
+  platform of another product, e.g. OpenSSL under Apache httpd, never matches), `versionStartIncluding`,
+  `versionStartExcluding`, `versionEndIncluding`, `versionEndExcluding` or an exact version, the target
+  software field must agree. Versions are compared as C libraries are numbered: `1.1.1w < 1.1.1za`,
+  `3.0.0-rc1 < 3.0.0`, `9.3 < 9.3p1`, `1.0 == 1.0.0`. A pair that cannot be ordered (`1:2.3`, `1.0.x1`) is
+  reported under "not compared", never guessed. A criterion that matches every version without bounds,
+  or a guessed CPE, gives `confidence: low`; a match inside an AND configuration carries
+  `only_with_platform: true`. A CVE OSV already reported for the same component is not repeated.
+- **Output.** Rows in `audit.json` have `source: "nvd"`, `cpe` (the CPE used), `cpe_origin`,
+  `confidence`, `match` (the NVD criteria and bounds), `cvss`, `cvss_version`, `cvss_vector`, `cwes`,
+  `nvd_status` and `fixed` (the exclusive end bound). KEV, EPSS and VEX apply as for OSV rows, so a KEV or
+  CRITICAL/HIGH NVD match takes the same priority; `issues.json` titles end with
+  `(CPE-based NVD match)` and each advisory carries `source`, `cpe`, `confidence` and `match`; tables mark
+  the advisory `(NVD CPE match)`. `AUDIT.md` gets the section "C/C++ and binary components (NVD CPE
+  matches)" with a caveat, the CPE and confidence per row and the components skipped and why;
+  `REPORT.html`, `STATUS.md` and `manifest.json` (`data_sources.nvd`) count them.
+- **Rate limits** (NVD: 5 requests per rolling 30 s without a key, 50 with one, "sleep for several
+  seconds between requests"): 6.5 s between requests without a key, 2 s with one; 403, 429 and 5xx are
+  retried after 8, 16 and 32 s (a `Retry-After` of up to 120 s wins). After two products fail in a row the
+  rest are not asked.
+- **Failures and exit code.** As for endoflife.date and the registries: a product that could not be
+  looked up, or was not asked because `max_requests` was reached, makes the source `partial` and the run
+  exits 2; the section starts with **Incomplete:** and names the products, and the next run continues
+  from the cache. When every product fails the source is `failed` (exit 2), never clean. When a lookup
+  fails and an older cached answer exists, that answer is used and the source is `stale` (exit code
+  unchanged, as for EPSS). With `enabled = false` (the default) no request is made and no `nvd` key,
+  row or section appears anywhere.
+- **Since April 15, 2026** NIST enriches only CVEs in KEV, software used by the US federal government and
+  EO 14028 critical software; other new CVEs, and the backlog published before March 1, 2026, may have no
+  CPE configuration. Those CVEs cannot be found by CPE: few matches is not a clean bill of health.
+  Sources, read 2026-12-03: nvd.nist.gov/developers/vulnerabilities and
+  nvd.nist.gov/developers/start-here (parameters, rate limits, `apiKey` header); nist.gov news, April 2026,
+  "NIST updates NVD operations to address record CVE growth".
 
 Each `audit.json` vulnerability row also carries `package` (the OSV name: `group:artifact` for Maven,
 otherwise the name) and `purl` (without qualifiers); `issues.json` `details.package` uses the same name.
@@ -832,6 +900,8 @@ security/
 ├── hosts/                             # baseline/<host>.json, known_hosts, bootstrap/<host>.json
 ├── CRA.md / cra.json                  # CRA readiness per product (only with [cra.products])
 ├── cra/<product>/                     # starter documents; proposed-for-repo/ files you copy yourself
+├── cra/<product>/cases/<case>/        # Art. 14 reporting case: case.json, answers.md, srp.md
+├── cra/<product>/techdoc/<release>/   # technical documentation bundle (Annex VII), never changed once written
 ├── RELEASES.md / releases.json        # releases under audit (with [releases]): support, open counts, fixed
 ├── sbom/<project>/<branch>.cdx.json   # CycloneDX, one per project and branch
 ├── sbom/<project>/tags__<tag>.cdx.json  # CycloneDX, one per release tag under audit
@@ -840,7 +910,7 @@ security/
 ├── reports/<date>-report.html         # dated copy of REPORT.html
 ├── log.md                   # append-only: one line per run, secrets scan and host action
 ├── manifest.json            # the last run: tool versions, data source dates, SHA-256 of every file it wrote
-└── .cache/                  # KEV, EPSS, endoflife.date and registry answers, 24 h; gitignored
+└── .cache/                  # KEV, EPSS, endoflife.date, registry and NVD answers, 24 h; gitignored
 ```
 
 | Artefact | Written by | Edit by hand? |
@@ -857,6 +927,10 @@ security/
 | `vex/*.openvex.json` | `vex add`, `incident --vex` | through `/sbom-audit:vex` |
 | `CRA.md`, `cra.json` | `run` (with `[cra.products]`), `cra check` | no; derived from the files it names |
 | `cra/<product>/` | `cra init <product> --yes` (new files only, never overwrites) | yes: these are your documents |
+| `cra/<product>/cases/<case>/case.json` | `cra case open\|decide\|record --yes` | no: a correction is `record --correct` |
+| `cra/<product>/cases/<case>/answers.md` | `cra case open --yes` (once, never overwritten) | yes: your answers to the SRP fields |
+| `cra/<product>/cases/<case>/srp.md` | every case event, `cra check`, `run` | no; derived from the three above and `audit.json` |
+| `cra/<product>/techdoc/<release>/` (and `<release>.tar.gz`, `.sha256`) | `cra techdoc export <product> --yes` (a new folder each time, never overwrites) | no: `cra techdoc verify` reads any edit as `changed`; add your documents to `cra/<product>/` and export again |
 | `reports/`, `log.md` | every run, secrets scan and host action | no |
 | `manifest.json` | every `run`; entries refreshed by every later writing command | no; checked with `verify` |
 
@@ -889,7 +963,7 @@ records how the reports were produced and what they were when the run finished:
 | `run` | `command`, `started_at`, `finished_at` (UTC), `exit_code` |
 | `config` | SHA-256 of the `sbom-audit.toml` the run read (`null` when it read none) |
 | `tools` | version of syft, osv-scanner and git as each tool reports it (`syft version`, `osv-scanner --version`, `git --version`), gh when the run uses it, and the secrets engine actually used (gitleaks or betterleaks); `unknown` when a tool does not answer, `not installed` when it is not on PATH |
-| `data_sources` | per source (`osv`, `cisa_kev`, `epss`, `endoflife`, `registries`, `openvex`, `secrets`, `hosts`): `status` (ok, stale, partial, failed, skipped, not run) and freshness: OSV is queried live by osv-scanner (`queried_at`, the audit's time in UTC); CISA KEV gives catalogue version and date, fetch time and whether it came live or from the 24 h cache; EPSS gives the number of scores, score date, model version, fetch time and origin (`live`, `cache`, or `stale` when an older file was used after a failed download); endoflife.date and the registries give the number of lookups answered live and from the cache and the oldest and newest fetch time |
+| `data_sources` | per source (`osv`, `cisa_kev`, `epss`, `endoflife`, `registries`, `nvd` when enabled, `openvex`, `secrets`, `hosts`): `status` (ok, stale, partial, failed, skipped, not run) and freshness: OSV is queried live by osv-scanner (`queried_at`, the audit's time in UTC); CISA KEV gives catalogue version and date, fetch time and whether it came live or from the 24 h cache; EPSS gives the number of scores, score date, model version, fetch time and origin (`live`, `cache`, or `stale` when an older file was used after a failed download); endoflife.date and the registries give the number of lookups answered live and from the cache and the oldest and newest fetch time |
 | `audited` | per project and branch or release tag: the audited commit, `release_tag`, `complete` (no error on that branch), and for an imported build SBOM its file, SHA-256, commit and staleness |
 | `files` | `{path: {sha256, bytes}}` for every file the run wrote (reports, JSON, dated copies, `sbom/**/*.cdx.json`, imported SBOMs) and every decision file it read (`vex/*.openvex.json`, `secrets-decisions.toml`, `hosts-decisions.toml`); `append_only: true` on `AUDIT.md` and `log.md` |
 | `refreshed` | one line per later command that rewrote evidence: `at`, `command`, `files`, `removed` |
@@ -911,7 +985,7 @@ later action. For both, `verify` checks the bytes the run wrote: text added afte
 (exit 0); a change inside them reads `changed`.
 
 **Commands after the run.** `issues`, `secrets resolve`, `secrets scan`, `hosts check`, `hosts accept`,
-`vex add`, `incident --vex`, `cra check`, `cra init --yes`, `report`, `import`, `scan` and `audit` rewrite
+`vex add`, `incident --vex`, `cra check`, `cra init --yes`, `cra case … --yes`, `cra techdoc export --yes`, `report`, `import`, `scan` and `audit` rewrite
 evidence after the run. Each of them, on its way out, updates the manifest entries of exactly the files it
 wrote or removed during that command (a stat comparison before and after), marks each one
 `refreshed: {at, command}` and appends a line to `refreshed`. A file the command did not touch keeps the
@@ -973,22 +1047,35 @@ Only the projects you list as products. Nothing is assumed to be in scope:
 review_interval_days = 365   # risk assessment older than this reads "stale"
 audit_max_age_days = 8       # last audit older than this reads "stale"
 check_well_known = false     # true: one HTTPS GET of <url>/.well-known/security.txt per product
+main_establishment = "DE"    # optional: the Member State of your main establishment (its CSIRT coordinates)
 
 [cra.products."shop-api"]    # key = a project name as in INVENTORY.md
 name = "Shop API"            # optional display name
 branch = "main"              # optional; default: the first configured branch the repository has
 url = "https://shop.example" # optional, https origin only; used only with check_well_known
+member_states = ["DE", "AT"] # optional: where the product is available (SRP field 5); "EL" = Greece
+type = "important"           # optional: default | important | critical (SRP field 8)
+class = "I"                  # optional: I | II, only with type = "important" (SRP field 9)
+category = "…"               # optional: the Annex III or IV category as the SRP lists it (SRP field 10)
 ```
+
+The last five keys only fill the reporting sheet of a [reporting case](#reporting-cases-art-14); none of
+them is a classification by the plugin. An unknown country code, type or class is a configuration error
+(exit 2).
 
 | Command | Writes |
 |---|---|
 | `cra check` | `CRA.md`, `cra.json`; also runs at the end of every `run` when a product is configured (it never changes the run's exit code) |
 | `cra init <product> [--lang en\|de]` | nothing: prints the plan |
 | `cra init <product> --yes` | new files in `cra/<product>/`, never overwrites; nothing in the product repository |
+| `cra case …` | see [Reporting cases](#reporting-cases-art-14) |
+| `cra techdoc …` | see [Technical documentation export](#technical-documentation-export) |
+| `csaf build\|list\|validate …` | see [CSAF advisories](#csaf-advisories) |
 
-`/sbom-audit:cra` wraps both and can walk you through the risk assessment question by question; it
+`/sbom-audit:cra` wraps all three and can walk you through the risk assessment question by question; it
 writes only your answers and leaves unanswered questions blank. `SBOM_AUDIT_READ_ONLY=1` makes `cra
-check` and `cra init --yes` exit 5.
+check`, `cra init --yes`, `cra case … --yes` and `cra techdoc export … --yes` exit 5; `cra techdoc verify`
+and `list` still work.
 
 ### What is checked, per product
 
@@ -1021,7 +1108,7 @@ These rows always read "manufacturer's responsibility"; no file can show them.
 | Publishing fixed vulnerabilities, secure update distribution, advisories | Annex I Part II (4), (7), (8) |
 | Reporting vulnerabilities in components to their maintainers | Art. 13(6) |
 | Information and instructions to the user | Art. 13(16), 13(18); Annex II |
-| Technical documentation, kept for 10 years | Art. 13(13), 31; Annex VII |
+| Technical documentation, kept for 10 years | Art. 13(13), 31; Annex VII. `cra techdoc export` collects the evidence sbom-audit holds and marks the rest; the row's note names the latest bundle |
 | Conformity assessment, EU declaration of conformity, CE marking | Art. 28, 30, 32; Annex V |
 
 ### Starter documents
@@ -1045,6 +1132,230 @@ than 14 days after a corrective or mitigating measure is available for an active
 vulnerability (Art. 14(2)(c)), and within one month after the incident notification for a severe incident
 (Art. 14(4)(c)).
 
+### Reporting cases (Art. 14)
+
+When you become aware of an actively exploited vulnerability or a severe incident in a product, a case
+records what you knew when, what you decided and when you submitted each report to ENISA's Single
+Reporting Platform (SRP). The plugin computes the deadlines, shows what is due wherever you look, and
+writes a sheet with every SRP field in the platform's order so the form can be filled in by copy and
+paste. It submits nothing (the SRP has no API, ENISA SRP FAQ 15) and never decides whether a case is
+reportable: that decision, and every judgement text in the report, is yours.
+
+| Command | Writes |
+|---|---|
+| `cra case open <product> (--vuln <id> \| --incident "<title>") --aware <time\|now> [--by <who>]` | nothing: prints the plan with both deadlines |
+| … `--yes` | `cra/<product>/cases/<case>/` with `case.json`, `answers.md`, `srp.md`; a `log.md` line |
+| `cra case decide <case> reportable\|not_reportable --reason "…" [--by] [--yes]` | the decision (repeatable, the latest counts); `not_reportable` closes the case, a later `reportable` reopens it |
+| `cra case record <case> <step> [--at <time\|now>] [--reference <SRP reference>] [--correct] [--by] [--yes]` | a step that happened |
+| `cra case list [--all] [--json]` | nothing: open cases (all with `--all`) with the next step and its deadline |
+| `cra case show <case> [--json]` | nothing: deadlines, the required SRP fields still empty per stage, answers over the length limit |
+
+`<case>` is the case id or `<product>/<case id>`; the id is `<awareness date>-<vulnerability id or
+incident title slug>`. `--vuln` takes a CVE, GHSA, OSV or EUVD id; it need not be in `audit.json` (a
+researcher's report can precede the scan). `--by` defaults to the git user, as in `vex add`.
+
+**Times.** ISO 8601 with an offset or `Z` (`2026-12-05T21:40+01:00`), or `now`. A time without a zone is
+refused, as is a time in the future or before the awareness time. Times are stored in UTC and shown as
+`YYYY-MM-DD HH:MM UTC`, the SRP glossary's format. `--aware` has no default: when you became aware is
+your statement, not something the plugin can know.
+
+**Steps and rules.** `early_warning`, `notification` and `final_report` are submissions to the SRP;
+`measure_available` (a corrective or mitigating measure became available: it starts the final-report
+clock of a vulnerability) and `users_informed` (Art. 14(8), no fixed deadline) are tracked too. A
+submission needs a `reportable` decision first, and they go in order: early warning, notification,
+final report; a vulnerability's final report also needs `measure_available`. Each step is recorded once;
+`--correct` records a correction and keeps the earlier entry. The final report closes the case. Every
+refusal exits 2 with the fix.
+
+**Deadlines** (computed from what you recorded):
+
+| Step | Due | Until then |
+|---|---|---|
+| Early warning | awareness + 24 h | |
+| Notification | awareness + 72 h | |
+| Final report, vulnerability | `measure_available` + 14 days | waiting: its clock has not started |
+| Final report, incident | notification submitted + 1 calendar month (the day clamped to the month's end) | waiting |
+
+Each step reads done (with how late, if it was), due, overdue, waiting, or n/a (not reportable). The clock
+runs before a decision too. The SRP itself starts its 72 h counter 48 h after the early-warning submission
+(ENISA SRP FAQ 26), so it can show the notification due before 72 h have passed since awareness; when it
+does, `show` and `srp.md` give both times.
+
+**`answers.md` and `srp.md`.** `answers.md` has one section per SRP field that only you can answer
+(title, summary, affected versions, measures, severity, impact, …), each with a one-line hint. Empty or
+`____` means unanswered; an answer to a field the plugin can fill (component, end of support) overrides
+the fact. It is created once and never overwritten. `srp.md` lists every field of the SRP glossary v1.7
+(27 November 2026) in the platform's numbering, per stage (early warning, notification, final report),
+with its value and source, its length limit and which required fields are still empty. Facts come from
+`audit.json` for the product's project and branch: component and version, CVE, severity, KEV, EPSS, the
+upstream fixed version (as hints under the fields you write, never as your answer), end of support and
+supported releases from `releases.json`. Field 4 (manufacturer name) is filled by the SRP from your
+registration. The sheet also names the CSIRT designated as coordinator for `main_establishment` (ENISA
+list of 10 September 2026; contact URLs only). The SRP is English only (FAQ 24).
+
+**Where cases show up.** `status.json` (`cra_cases`), `STATUS.md` ("CRA reporting cases"), the
+session status line (an overdue step comes right after a failed run, a step due within 24 h next; both
+ahead of class A secrets), `CRA.md` / `cra.json` (the reporting obligation's note and `cases` per
+product) and `REPORT.html` (a table per product; an incident's title is never shown there). `cra check`
+and `run` name each KEV finding in a configured product without a case: not a decision, a reminder to
+open one if it is actively exploited and you are aware. Neither changes an exit code.
+
+**What is kept where.** `log.md` gets one line per event (`<time> | cra-case | <product> | <case> |
+<event>`, with the SRP reference but no free text), so the manifest covers the trail; `cra/` itself is
+your folder and outside `manifest.json`, and its history is the git history of `security/`.
+
+### Technical documentation export
+
+Art. 31 and Annex VII say what the technical documentation contains; Art. 13(13) says it is kept at the
+disposal of the market surveillance authorities for at least 10 years after placing on the market or for
+the support period, whichever is longer. `cra techdoc` copies the evidence sbom-audit holds for one
+released version into a sealed folder and writes an index in Annex VII order that says, per point, what is
+attached and what the manufacturer still has to supply. It never says the documentation is complete or
+that the product meets the Regulation, and it writes no statement for the manufacturer.
+
+| Command | Writes |
+|---|---|
+| `cra techdoc export <product> [--release <tag>] [--tar]` | nothing: prints the plan, the status per Annex VII point and the retention date |
+| … `--yes` | `cra/<product>/techdoc/<tag>/` (without `--release`: the product's branch, labelled with today's date); with `--tar` also `<label>.tar.gz` and `<label>.tar.gz.sha256`; a `log.md` line |
+| `cra techdoc verify <folder \| .tar.gz \| product/label> [--json]` | nothing: recomputes every hash. Exit 0 unchanged, 1 a file changed, missing or added, 2 unreadable (no or malformed `SHA256SUMS`, unknown bundle) |
+| `cra techdoc list [--product P] [--json]` | nothing: the bundles with their status counts and retention date |
+
+`--release` takes a tag under audit (`[releases]`, `releases.json`); a tag that is neither in
+`releases.json` nor has an SBOM file is refused (exit 2) with the list of known tags.
+
+**Never overwritten.** A bundle is assembled in a hidden temporary folder and renamed into place, so a
+half bundle never shows. Exporting the same release again writes `<tag>-2`, `<tag>-3`, …; earlier bundles
+stay as they were, so each one is the state on the day it was handed over.
+
+**What a bundle holds.**
+
+| Path in the bundle | Content |
+|---|---|
+| `TECHDOC.md` | the index: product, release, commit, date, `security/` commit, retention date, then Annex VII point by point with relative links |
+| `evidence/sbom/` | the release's SBOM (`sbom/<p>/tags__<tag>.cdx.json`), plus an imported build SBOM with its `.import.json` |
+| `evidence/release.json` | the project's support block and the release's `releases.json` row |
+| `evidence/audit-excerpt.json` | the `audit.json` findings located in this project and branch (only those locations), with `generated_at`, provenance and sources |
+| `evidence/vex/<p>.openvex.json` | the VEX decisions |
+| `evidence/cra.json`, `evidence/CRA.md` | the CRA overview, cut to this product |
+| `manufacturer/…` | every file in `cra/<product>/` except `techdoc/`, `cases/` and hidden files; starter documents still carrying the starter line are flagged |
+| `cases/<case>/case.json`, `srp.md` | the Art. 14 cases of the product; `answers.md` is left out: it is the working draft, and `srp.md` holds its answers in field order |
+| `csaf/…` | CSAF documents under `security/csaf/` whose `product_tree` names the product (key or display name), with their `.sha256`, `.sha512`, `.asc`; drafts (`csaf/drafts/`) and unreadable files are left out |
+| `eu-declaration-of-conformity.starter.md` | only when `cra/<product>/` holds no `declaration-of-conformity.*`: the eight Annex V items with blanks, marked as a starter |
+| `bundle.json` | product, release (tag, commit, date), branch, `created_at`, plugin version, `security_commit` (git HEAD of `security/`), retention, the Annex VII rows, missing inputs, and every file with size and SHA-256 |
+| `SHA256SUMS` | `<sha256>  <path>` for every file but itself, sorted; `sha256sum -c SHA256SUMS` accepts it |
+
+`--tar` writes a deterministic archive: sorted entries, time 0, owner 0, fixed modes, gzip without name or
+time, so the same folder gives the same bytes; its SHA-256 is printed and stored in `<label>.tar.gz.sha256`.
+
+**Annex VII mapping.** Your documents go into `cra/<product>/` under these names (any other file is
+attached as "other manufacturer documents"):
+
+| Point | Content | Your file in `cra/<product>/` | sbom-audit attaches |
+|---|---|---|---|
+| 1(a) | intended purpose | `product-description.md`, `intended-purpose.md` | - |
+| 1(b) | software versions affecting compliance | `software-versions.md` | release row, SBOM (partly) |
+| 1(c) | hardware: photographs, marking, layout | `hardware/…` | - |
+| 1(d) | user information and instructions (Annex II) | `user-information.md`, `user-information/…` | - |
+| 2(a) | design, development, system architecture | `design.md`, `architecture.md`, `design/…` | - |
+| 2(b) | SBOM | - | the SBOM |
+| 2(b) | coordinated vulnerability disclosure policy | `cvd-policy.md` | - |
+| 2(b) | contact address for reporting vulnerabilities | `contact.md`, `proposed-for-repo/SECURITY.md` | the `cra.json` contact row (partly) |
+| 2(b) | secure distribution of updates | `update-distribution.md` | - |
+| 2(b) | vulnerability handling processes and records | `vulnerability-handling.md`, `art14-procedure.md`, `art14/…` | audit excerpt, VEX, cases, CSAF (partly) |
+| 2(c) | production and monitoring processes, validation | `production-monitoring.md` | - |
+| 3 | cybersecurity risk assessment | `risk-assessment.md` | - |
+| 4 | information for the support period (Art. 13(8)) | `support-period.md` | release support data (partly) |
+| 5 | harmonised standards, common specifications, certification, or the solutions adopted | `standards.md` | - |
+| 6 | test reports for Annex I Parts I and II | `test-reports/…`, `test-report*.md` | - (the audit is not a conformity test report) |
+| 7 | EU declaration of conformity | `declaration-of-conformity.*`, `eu-declaration-of-conformity.*` | otherwise the Annex V starter |
+| 8 | SBOM on reasoned request | - | the SBOM |
+
+Status per point: *attached* (a document of yours without the starter line, or sbom-audit evidence that
+is the point itself, the SBOM), *partly attached: manufacturer to complete* (sbom-audit evidence only),
+*starter document, not filled in*, *manufacturer to supply* (nothing found).
+
+**Retention.** `bundle.json` and the index give `keep until` as the later of 10 years after the release
+date and the release's `support_until` (or the project's `support.until`). The tag date stands in for the
+date of placing on the market, and the index says so. A missing input is named; a bundle without
+`--release` has no placing date, so its date is "at least" the end of the support period or unknown.
+
+**What is kept where.** `log.md` gets one line per export (`<time> | cra-techdoc | <product> | <bundle> |
+techdoc exported, N files, SHA256SUMS <prefix>`), so the manifest covers the trail; `cra/` is outside
+`manifest.json`, and the bundle seals itself with `SHA256SUMS`. `cra check` names the latest bundle in the
+technical documentation row's note; that row stays "manufacturer". Nothing is written into the product
+repository and no network request is made.
+
+### CSAF advisories
+
+`csaf` writes security advisories in the Common Security Advisory Framework (CSAF) **version 2.0**, the
+OASIS Standard of 18 November 2022. CSAF 2.1 was a Committee Specification (CS01, 9 November 2026) and not
+an OASIS Standard when this was written, so 2.0 is what CSAF providers, aggregators and validators accept.
+It serves the advisory part of Annex I Part II (4) and (8) (publishing information about fixed
+vulnerabilities); whether, when and where to publish stays the manufacturer's decision, and the tool
+uploads nothing.
+
+```toml
+[csaf]
+publisher_name = "Example GmbH"            # required: /document/publisher/name and the vendor branch
+publisher_namespace = "https://example.com" # required, https: /document/publisher/namespace
+publisher_category = "vendor"              # coordinator, discoverer, other, translator, user, vendor
+contact_details = "psirt@example.com"      # optional
+issuing_authority = "…"                    # optional
+id_prefix = "EXAMPLE-SA"                   # optional: tracking id <prefix>-<project>-<vuln-id>
+base_url = "https://example.com/.well-known/csaf"  # default: the namespace's host
+role = "csaf_provider"                     # provider-metadata.json: csaf_publisher, csaf_provider, csaf_trusted_provider
+list_on_aggregators = false
+mirror_on_aggregators = false
+```
+
+Without `publisher_name` or `publisher_namespace` every `csaf build` exits 2 with this example.
+
+| Command | Writes |
+|---|---|
+| `csaf build <project> <vuln-id> [--status draft\|interim\|final] [--category csaf_security_advisory\|csaf_vex] [--title …] [--description …] [--remediation … --remediation-category …] [--summary …] [--sign <key>]` | nothing: prints the plan, the product status per release and the version |
+| the same with `--yes` | the document, `.sha256`, `.sha512` (and `.asc` with `--sign`); for interim and final also `white/index.txt`, `white/changes.csv`, `provider-metadata.json`; one `log.md` line |
+| `csaf list [--json]` | nothing |
+| `csaf validate [<file> …] [--json]` | nothing; exit 1 when a test fails, 2 when a file is not JSON |
+
+Where each field comes from:
+
+| CSAF field | Source |
+|---|---|
+| `product_tree` | vendor `publisher_name` → product name (`[cra.products]` `name`, else the project) → one `product_version` per release tag in `releases.json`, with a purl helper `<project purl>@<tag>` when the project is found; without `releases.json` one product for the configured branch |
+| `product_status` | per release, first match wins: an OpenVEX statement for the release (`@tags%2F<tag>`), else one for the project (`not_affected` → `known_not_affected`, `affected` → `known_affected`, `fixed`, `under_investigation`); a finding of the release in `audit.json` → `known_affected`; the advisory in the release's `fixed_since_previous` → `fixed`, and later supported releases without a finding stay `fixed`. A release with none of these is left out (the plan lists it) |
+| `cve`, `ids` | the requested id, its aliases in `audit.json` and the ids of a matching reporting case |
+| `notes` | the OSV advisory summary, quoted, titled with the advisory id; `--description` (your text) adds a description note and is required when there is no summary. One general note says where the status comes from |
+| `scores` | `cvss_v3` from the advisory's own CVSS 3.x vector (base score recomputed), for the `known_affected` products; none without a vector |
+| `flags`, `threats` | the OpenVEX justification as flag (the labels are the same in both standards); the VEX `impact_statement` as `impact` threat; a KEV listing as `exploit_status` threat |
+| `remediations` | `vendor_fix` naming the first later release that is `fixed`, dated by the case's `measure_available` step, else the release date; for an affected release without a fixed one only your `--remediation` (required for `csaf_vex`, test 6.1.27.10) |
+| `references` | `self` (the public URL under `base_url`), OSV.dev, cve.org, the CISA KEV catalogue |
+| `tracking` | `id` (`[<id_prefix>-]<project>-<vuln-id>`), `status`, semantic `version` and `revision_history`, `initial_release_date` (first interim or final build), `current_release_date`, `generator` sbom-audit |
+
+Versioning: drafts are 0.1.0, 0.2.0 and so on in `csaf/drafts/` (never listed). The first interim or final
+build is 1.0.0 with a fresh revision history (test 6.1.18) and moves the file to `csaf/white/<year of
+initial_release_date>/`. Afterwards a change of the product status or tracking status is a new major
+version, any other change a new minor version, each with a revision-history entry (`--summary`, else the
+parts that changed). Identical content leaves the file untouched. A released document never goes back
+to draft.
+
+The layout follows section 7.1 of the standard so that `csaf/white/` and `csaf/provider-metadata.json` can
+be served as static files under `/.well-known/csaf/`: file names per section 5.1 (requirement 2), TLP:WHITE
+only (4), one folder per year (11), `index.txt` (12), `changes.csv` newest first (13), `.sha256` and
+`.sha512` in `sha256sum` format (18), `.asc` detached signatures with `--sign` and a local `gpg` (19;
+otherwise every build says "unsigned"). `provider-metadata.json` is a draft: add `public_openpgp_keys` and
+check `role` before you publish it. TLS, redirects, `security.txt` and the DNS path (requirements 3, 6, 8,
+10) are properties of your web server.
+
+`csaf validate` and every build run the mandatory tests of section 6.1 that need no external data: the
+schema parts the tests rely on (required members, enumerations, date-times, version formats), 6.1.1 to
+6.1.10, 6.1.12 to 6.1.33, including the profile tests 6.1.27.1 to 6.1.27.11. 6.1.11 checks only the CWE
+id format and that a name is present, not the CWE catalogue; the full JSON schema is not applied. A
+document the tool generates must pass, or nothing is written. For a complete check use a full validator
+such as `csaf_validator` of the gocsaf project (<https://github.com/gocsaf/csaf>) or Secvisogram.
+
+The `advisories` row of `CRA.md` lists the CSAF documents found for the product; it stays the
+manufacturer's responsibility.
+
 ### The other artefacts
 
 | Artefact | What it serves |
@@ -1067,8 +1378,20 @@ Read for this section (consolidated text as published; the Art. 13(4) replacemen
   <https://eur-lex.europa.eu/legal-content/DE/TXT/HTML/?uri=OJ:L_202402847>
 - Its corrigenda (none changes a provision above): <https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX:32024R2847>
 - Delegated Regulation (EU) 2026/881: <https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32026R0881>
-- ENISA, single reporting platform: <https://portal.cra-srp.enisa.europa.eu/>
+- ENISA, single reporting platform: <https://portal.cra-srp.enisa.europa.eu/>; for the reporting cases,
+  read 2026-12-03: the CRA SRP Glossary, version 1.7 of 27 November 2026,
+  <https://www.enisa.europa.eu/topics/product-security/single-reporting-platform-srp/cra-srp-glossary2>,
+  the SRP FAQ (updated 17 November 2026; FAQ 15, 24, 26, 27) and the list of CSIRTs designated as
+  coordinators of 10 September 2026,
+  <https://www.enisa.europa.eu/topics/product-security/vulnerability-services/eu-incident-response-and-cyber-crisis-management/single-reporting-platform-srp/list-of-csirts-designated-as-coordinators>
 - RFC 9116 (security.txt): <https://www.rfc-editor.org/rfc/rfc9116>
+- For [CSAF advisories](#csaf-advisories), read 2026-12-03: Common Security Advisory Framework Version 2.0,
+  OASIS Standard, 18 November 2022, <https://docs.oasis-open.org/csaf/csaf/v2.0/os/csaf-v2.0-os.html>
+  (sections 3, 5.1, 6.1, 7.1), its JSON schemas
+  <https://docs.oasis-open.org/csaf/csaf/v2.0/os/schemas/csaf_json_schema.json> and
+  <https://docs.oasis-open.org/csaf/csaf/v2.0/os/schemas/provider_json_schema.json>; and, for the
+  version choice, CSAF Version 2.1, Committee Specification 01, 9 November 2026,
+  <https://docs.oasis-open.org/csaf/csaf/v2.1/cs01/csaf-v2.1-cs01.html>
 - For the data-field table under [SBOM quality](#sbom-quality-sbom-check), read 2026-11-18:
   NTIA, "The Minimum Elements For a Software Bill of Materials (SBOM)", 12 July 2021,
   <https://www.ntia.gov/files/ntia/publications/sbom_minimum_elements_report.pdf>; BSI TR-03183-2
@@ -1076,6 +1399,9 @@ Read for this section (consolidated text as published; the Art. 13(4) replacemen
   current, <https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TR03183/BSI-TR-03183-2_v2_1_0.pdf?__blob=publicationFile&v=6>
   (page: <https://www.bsi.bund.de/EN/Themen/Unternehmen-und-Organisationen/Standards-und-Zertifizierung/Technische-Richtlinien/TR-nach-Thema-sortiert/tr03183/TR-03183_node.html>).
   Neither is a CRA implementing act; see the note below.
+
+For the technical documentation export, read 2026-12-03 in the same Official Journal text: Art. 13(13),
+Art. 31, Annex V (EU declaration of conformity), Annex VI (simplified declaration) and Annex VII.
 
 No implementing act under Art. 13(24) (SBOM format) or Art. 14(10) (reporting format) had been found
 when this section was written. The Commission's guidance C(2026) 6013 is non-binding and its annex was
@@ -1093,6 +1419,7 @@ outbound hosts, all public databases except your own git remotes, servers, Anthr
 | osv.dev | osv-scanner during every run; `api.osv.dev/v1/vulns/<id>` during `incident` | package names and versions; the advisory id; with `[hosts]`, `api.osv.dev/v1/querybatch` receives each server's Debian/Ubuntu source package names and versions |
 | www.cisa.gov | once per 24 h | nothing; the KEV catalogue is downloaded |
 | epss.empiricalsecurity.com | once per 24 h (`[epss] enabled = false` disables) | nothing; the complete daily EPSS file is downloaded |
+| services.nvd.nist.gov | only with `[nvd] enabled = true`: once per CPE vendor:product per 24 h, at most `max_requests` per run | the CPE vendor and product (e.g. `cpe:2.3:a:openssl:openssl`), never the version or project; the NVD API key in the `apiKey` header when the variable named by `api_key_env` is set |
 | endoflife.date | once per runtime cycle per 24 h; with `[hosts]`, once per server OS release and vendor-table binary per 24 h | product and cycle, e.g. `nodejs/20`, `ubuntu/22.04` |
 | registry.npmjs.org, pypi.org, jsr.io | once per direct dependency per 24 h | the package name |
 | api.github.com | Dependabot and secret-scanning status reads, the visibility check of the evidence repository's remote, `[discovery]` listing and clones, `setup --enable-dependabot` after confirmation; with `[hosts]`, the releases endpoint for the binaries in the vendor table | the repository name |

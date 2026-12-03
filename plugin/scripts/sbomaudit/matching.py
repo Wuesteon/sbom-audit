@@ -133,6 +133,10 @@ def summarize(v: dict, ecosystem: str, name: str, related: list[dict] | None = N
     }
     if source:
         out["severity_source"] = source
+    vector = next((s.get("score") for s in v.get("severity") or [] if s.get("type") == "CVSS_V3"
+                   and cvss.score31(s.get("score", "")) is not None), None) if score is not None else None
+    if vector:                          # the record's own CVSS 3 vector (CSAF advisories carry it as a score)
+        out["cvss_vector"] = vector
     return out
 
 

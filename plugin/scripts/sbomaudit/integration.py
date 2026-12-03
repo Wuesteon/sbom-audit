@@ -24,8 +24,9 @@ import sys
 from pathlib import Path
 
 from .assess import FETCH_DOMAINS
+from . import paths
 
-PLUGIN_ROOT = Path(__file__).resolve().parents[2]
+PLUGIN_ROOT = paths.PLUGIN_ROOT
 CLI = PLUGIN_ROOT / "scripts" / "sbom_audit_cli.py"
 HOOK_TEMPLATE = PLUGIN_ROOT / "templates" / "session-hook" / "session-start.py"
 # Subcommands autonomous mode allows: they read, or write only to the local security/ folder. `hosts check`

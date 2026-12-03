@@ -179,7 +179,7 @@ STRINGS: dict[str, dict] = {
         "c_src_skipped": "skipped ({reason})",
         "c_src_absent": "not run",
         "src": {"osv-scanner": "OSV vulnerability match (osv-scanner)", "cisa_kev": "CISA KEV catalogue",
-                "epss": "EPSS scores (FIRST)",
+                "epss": "EPSS scores (FIRST)", "nvd": "NVD CPE match (C/C++ and binaries)",
                 "endoflife": "endoflife.date", "registries": "Package registries (latest versions)",
                 "openvex": "OpenVEX decisions", "secrets": "Secrets scan (gitleaks)", "hosts": "Host check (SSH)",
                 "git": "git (reading branches)", "run": "Run"},
@@ -277,6 +277,15 @@ STRINGS: dict[str, dict] = {
                    "(cra/{project}/art14-procedure.md); an actively exploited vulnerability starts the 24-hour "
                    "early warning of Art. 14(2)(a).",
         "cra_head": ("Obligation", "Reference", "Status", "Evidence"),
+        "cra_cases": "Art. 14 reporting cases (`cra case`), as of {date}. Whether a case is reportable and each "
+                     "submission are the manufacturer's record; the deadline follows from the recorded awareness "
+                     "time. An incident's title is not shown here.",
+        "cra_cases_head": ("Case", "Type", "Decision", "Next step", "Deadline (UTC)"),
+        "cra_case_type": {"vulnerability": "actively exploited vulnerability", "incident": "severe incident"},
+        "cra_case_decision": {"reportable": "reportable", "not_reportable": "not reportable", None: "pending"},
+        "cra_case_step": {"early_warning": "early warning", "notification": "notification",
+                          "final_report": "final report", None: "closed"},
+        "cra_case_state": {"due": "due", "overdue": "OVERDUE", "waiting": "waiting: its clock has not started"},
         "cra_status": {"present": "evidence present", "missing": "evidence missing", "stale": "stale",
                        "manufacturer": "manufacturer's responsibility"},
         "cra_ob": {
@@ -510,7 +519,7 @@ STRINGS: dict[str, dict] = {
         "c_src_skipped": "übersprungen ({reason})",
         "c_src_absent": "nicht gelaufen",
         "src": {"osv-scanner": "OSV-Schwachstellenabgleich (osv-scanner)", "cisa_kev": "CISA-KEV-Katalog",
-                "epss": "EPSS-Werte (FIRST)",
+                "epss": "EPSS-Werte (FIRST)", "nvd": "NVD-CPE-Abgleich (C/C++ und Binärdateien)",
                 "endoflife": "endoflife.date", "registries": "Paket-Registries (aktuelle Versionen)",
                 "openvex": "OpenVEX-Entscheidungen", "secrets": "Secrets-Scan (gitleaks)",
                 "hosts": "Server-Prüfung (SSH)", "git": "git (Lesen der Branches)", "run": "Lauf"},
@@ -617,6 +626,16 @@ STRINGS: dict[str, dict] = {
                    "(cra/{project}/art14-procedure.md); eine aktiv ausgenutzte Schwachstelle löst die "
                    "24-Stunden-Frühwarnung nach Art. 14 Abs. 2 Buchst. a aus.",
         "cra_head": ("Pflicht", "Fundstelle", "Status", "Nachweis"),
+        "cra_cases": "Meldefälle nach Art. 14 (`cra case`), Stand {date}. Ob ein Fall meldepflichtig ist und jede "
+                     "Meldung hält der Hersteller fest; die Frist ergibt sich aus dem erfassten Zeitpunkt der "
+                     "Kenntnisnahme. Der Titel eines Vorfalls steht nicht in diesem Bericht.",
+        "cra_cases_head": ("Fall", "Art", "Entscheidung", "Nächster Schritt", "Frist (UTC)"),
+        "cra_case_type": {"vulnerability": "aktiv ausgenutzte Schwachstelle", "incident": "schwerwiegender Vorfall"},
+        "cra_case_decision": {"reportable": "meldepflichtig", "not_reportable": "nicht meldepflichtig",
+                              None: "offen"},
+        "cra_case_step": {"early_warning": "Frühwarnung", "notification": "Meldung",
+                          "final_report": "Abschlussbericht", None: "abgeschlossen"},
+        "cra_case_state": {"due": "fällig", "overdue": "ÜBERFÄLLIG", "waiting": "wartet: Frist läuft noch nicht"},
         "cra_status": {"present": "Nachweis vorhanden", "missing": "Nachweis fehlt", "stale": "veraltet",
                        "manufacturer": "Verantwortung des Herstellers"},
         "cra_ob": {
@@ -1393,12 +1412,12 @@ def _coverage(data: dict, S: dict) -> str:
     # data sources
     L.append(f"<h3>{S['c_sources']}</h3>")
     sources = audit.get("sources") if isinstance(audit.get("sources"), dict) else {}
-    stamps = {"osv-scanner": audit.get("generated_at"), "cisa_kev": data["kev_fetched"],
+    stamps = {"osv-scanner": audit.get("generated_at"), "nvd": audit.get("generated_at"), "cisa_kev": data["kev_fetched"],
               "epss": sources["epss"].get("fetched_at") if isinstance(sources.get("epss"), dict) else None,
               "endoflife": audit.get("generated_at"), "registries": audit.get("generated_at"),
               "openvex": audit.get("generated_at"), "secrets": (data["secrets"] or {}).get("generated_at"),
               "hosts": (data["hosts"] or {}).get("last_checked")}
-    order = ["git", "osv-scanner", "cisa_kev", "epss", "endoflife", "registries", "openvex", "secrets", "hosts"]
+    order = ["git", "osv-scanner", "nvd", "cisa_kev", "epss", "endoflife", "registries", "openvex", "secrets", "hosts"]
     names = [n for n in order if n in sources or n in ("osv-scanner", "cisa_kev", "endoflife", "secrets")]
     names += [n for n in sources if n not in names]
     if not data["hosts_active"] and "hosts" not in sources:
@@ -1618,7 +1637,31 @@ def _cra(data: dict, S: dict) -> str:
             ref = S["cra_ref"].get(o.get("id"), o.get("ref"))
             rows.append([_td(e(title)), _td(e(ref)), _td(e(status)), _td(evidence or "&ndash;")])
         L.append(_table(S["cra_head"], rows))
+        L.append(_cra_cases(p.get("cases"), doc, S))
     return "".join(L)
+
+
+def _cra_cases(cases, doc: dict, S: dict) -> str:
+    """The product's Art. 14 cases from cra.json; the subject only for a vulnerability (an id, never a title)."""
+    rows = []
+    for c in cases if isinstance(cases, list) else []:
+        if not isinstance(c, dict) or not c.get("id"):
+            continue
+        kind = S["cra_case_type"].get(c.get("type"), S["na"])
+        if c.get("type") == "vulnerability" and c.get("subject"):
+            kind = f"{kind}: {c['subject']}"
+        step = S["cra_case_step"].get(c.get("next_step") if not c.get("closed") else None, S["na"])
+        state = S["cra_case_state"].get(c.get("state"))
+        due = str(c.get("due") or "")
+        due = e(f"{due[:10]} {due[11:16]}") if len(due) >= 16 else "&ndash;"
+        cls = "warn" if c.get("state") == "overdue" else ""
+        rows.append([_td(f"<code>{e(c['id'])}</code>"), _td(e(kind)),
+                     _td(e(S["cra_case_decision"].get(c.get("decision"), S["na"]))),
+                     _td(e(step + (f" ({state})" if state and not c.get("closed") else "")), cls), _td(due)])
+    if not rows:
+        return ""
+    date = _in_zone(doc.get("generated_at") or "", _ZONE.get())[:10]
+    return f"<p>{e(S['cra_cases'].format(date=date))}</p>" + _table(S["cra_cases_head"], rows)
 
 
 def _produced(data: dict, S: dict) -> str:

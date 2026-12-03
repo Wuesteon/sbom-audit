@@ -1,0 +1,63 @@
+# Python packaging for `pipx install` / `pip install` and the container image (Dockerfile).
+# The runtime is the standard library only; hatchling is needed at build time, never at run time.
+# The version is read from plugin/scripts/sbomaudit/__init__.py; the Claude Code plugin in plugin/ stays the
+# source of truth and is unchanged. The wheel carries the plugin's data folders as sbomaudit/_plugin/
+# (sbomaudit/paths.py finds them there), so every template a module or another agent adds is included.
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sbom-audit"
+dynamic = ["version"]
+description = "Portfolio-wide SBOMs, vulnerability audit, secrets scan, OpenVEX decisions and EU Cyber Resilience Act evidence for every git repository in a folder."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Nils Weiser" }]
+keywords = ["sbom", "cyclonedx", "vulnerability", "cve", "osv", "cisa-kev", "epss", "openvex", "secrets",
+            "gitleaks", "supply-chain", "cra", "cyber-resilience-act", "security"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Wuesteon/sbom-audit"
+Documentation = "https://github.com/Wuesteon/sbom-audit/blob/main/docs/without-claude-code.md"
+Changelog = "https://github.com/Wuesteon/sbom-audit/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Wuesteon/sbom-audit/issues"
+
+[project.scripts]
+sbom-audit = "sbomaudit.cli:main"
+
+[tool.hatch.version]
+path = "plugin/scripts/sbomaudit/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+# every module and subpackage under the package, whatever is added later
+packages = ["plugin/scripts/sbomaudit"]
+
+[tool.hatch.build.targets.wheel.force-include]
+# whole folders, no file lists: a new template is packaged without touching this file
+"plugin/templates" = "sbomaudit/_plugin/templates"
+"plugin/secrets" = "sbomaudit/_plugin/secrets"
+"plugin/skills" = "sbomaudit/_plugin/skills"
+"plugin/scripts/sbom_audit_cli.py" = "sbomaudit/_plugin/scripts/sbom_audit_cli.py"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["plugin", "pyproject.toml", "README.md", "LICENSE", "CHANGELOG.md"]
+exclude = ["plugin/evals"]

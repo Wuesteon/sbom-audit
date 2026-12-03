@@ -71,6 +71,8 @@ def _advisory(a: dict) -> dict:
              "fixed_in": a.get("fixed_in")}
     if "epss" in a:
         entry.update(epss=a.get("epss"), epss_percentile=a.get("epss_percentile"))
+    if a.get("source") == "nvd":             # matched by CPE against the NVD (nvd.py): weaker evidence than OSV
+        entry.update(source="nvd", cpe=a.get("cpe"), confidence=a.get("confidence"), match=a.get("match"))
     return {**entry, "kev": True} if a.get("kev") else entry
 
 
@@ -134,7 +136,8 @@ def _vulnerabilities(rep: dict) -> list[dict]:
                             else "")
                          + (" (KEV, actively exploited)" if v.get("kev") else "")
                          + (f" (likely to be exploited: EPSS at or above {epss.text(threshold)})"
-                            if reason == "epss_production" else ""),
+                            if reason == "epss_production" else "")
+                         + (" (CPE-based NVD match)" if any(a.get("source") == "nvd" for a in advisories) else ""),
                 "where": where,
                 "details": details,
                 "fix": {"action": "upgrade" if target else "no_fix_released", "target": target,

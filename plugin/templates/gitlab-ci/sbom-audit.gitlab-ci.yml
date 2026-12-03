@@ -1,0 +1,137 @@
+# sbom-audit weekly run on GitLab CI: the GitLab counterpart of templates/github-actions/sbom-audit.yml.
+#
+# Use it in a PRIVATE GitLab project that IS the evidence folder (security/): sbom-audit.toml at its root
+# (run `sbom-audit setup` once). Include this file from .gitlab-ci.yml of that project:
+#
+#   include:
+#     - remote: "https://raw.githubusercontent.com/Wuesteon/sbom-audit/sbom-audit--v1.5.0/plugin/templates/gitlab-ci/sbom-audit.gitlab-ci.yml"
+#
+# then add a pipeline schedule (Build > Pipeline schedules, for example "0 3 * * 6"). The job also runs
+# from "Run pipeline" in the web UI; it never runs on pushes or merge requests.
+#
+# Repositories to audit:
+#   - on this GitLab instance: list them in the CI/CD variable SBOM_AUDIT_GITLAB_PROJECTS
+#     ("group/app group/api", space separated); they are cloned next to this checkout with the job token
+#     (add this project to each one's job token allowlist: Settings > CI/CD > Job token permissions);
+#   - on GitHub: `[projects."<name>"] github = "owner/repo"` in sbom-audit.toml and a read-only token in
+#     the masked variable GH_TOKEN.
+# Optional masked variables: SBOM_AUDIT_SECRETS_KEY (key for the secret fingerprints),
+# SBOM_AUDIT_PUSH_TOKEN (project access token, role Developer, scope write_repository) to commit the evidence
+# back to this project. Without it the evidence is kept only as job artifacts.
+# Tokens reach git through a credential helper that reads the environment: never on the command line,
+# never in a URL, never in the log. Nothing in the job log or the commit contains a secret value.
+#
+# Exit codes as the CLI documents them: 0 clean (job passes), 1 findings (job passes with a warning),
+# 2 a source failed, 3 malformed VEX file, 4 missing tool (job fails).
+
+variables:
+  # The sbom-audit release this pipeline runs; bump it (and the image tag) when you update.
+  SBOM_AUDIT_REF: "sbom-audit--v1.5.0"
+  SBOM_AUDIT_IMAGE: "ghcr.io/wuesteon/sbom-audit:1.5.0"
+  SBOM_AUDIT_GIT_PROTOCOL: https
+  # Used only by .sbom-audit-without-image (below); the image carries the same pins.
+  # Pinned 2026-11-09, as in the GitHub Actions template; each download is checked against its checksum file.
+  SYFT_VERSION: "1.56.0"
+  OSV_SCANNER_VERSION: "2.7.0"
+  GITLEAKS_VERSION: "8.30.1"
+
+.sbom-audit-base:
+  stage: test
+  timeout: 1h
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"'
+  variables:
+    GIT_DEPTH: "0"
+    GIT_STRATEGY: clone
+    GIT_TERMINAL_PROMPT: "0"
+  script:
+    - |
+      set -eu
+      if [ "${CI_PROJECT_VISIBILITY:-}" != "private" ]; then
+        echo "evidence project must be private (visibility: ${CI_PROJECT_VISIBILITY:-unknown})"
+        exit 1
+      fi
+      # credentials from the environment, never printed: the job token for this instance, GH_TOKEN for github.com
+      git config --global credential."https://${CI_SERVER_HOST}".helper \
+        '!f() { echo username=gitlab-ci-token; echo "password=${SBOM_AUDIT_PUSH_TOKEN:-$CI_JOB_TOKEN}"; }; f'
+      git config --global credential."https://github.com".helper \
+        '!f() { test -n "${GH_TOKEN:-}" && { echo username=x-access-token; echo "password=$GH_TOKEN"; }; }; f'
+      git config --global user.name "sbom-audit"
+      git config --global user.email "sbom-audit@noreply.${CI_SERVER_HOST}"
+      git config --global --add safe.directory '*'
+      portfolio="$(dirname "$CI_PROJECT_DIR")"
+      for project in ${SBOM_AUDIT_GITLAB_PROJECTS:-}; do
+        name="${project##*/}"
+        rm -rf "${portfolio:?}/$name"
+        git -c credential.helper= -c credential."https://${CI_SERVER_HOST}".helper='!f() { echo username=gitlab-ci-token; echo "password=$CI_JOB_TOKEN"; }; f' \
+          clone --quiet --no-single-branch "https://${CI_SERVER_HOST}/${project}.git" "$portfolio/$name"
+      done
+      sbom-audit --version
+      set +e
+      sbom-audit run --out "$CI_PROJECT_DIR"
+      code=$?
+      set -e
+      echo "sbom-audit run exit code: $code"
+      if [ -n "${SBOM_AUDIT_PUSH_TOKEN:-}" ]; then
+        git add -A
+        if ! git diff --cached --quiet; then
+          git commit --quiet -m "chore(security): weekly sbom-audit run $(date -u +%F)"
+        fi
+        git push --quiet "https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" "HEAD:${CI_COMMIT_REF_NAME}"
+      fi
+      exit "$code"
+  allow_failure:
+    exit_codes: [1]
+  artifacts:
+    when: always
+    expire_in: 30 days
+    access: developer      # GitLab 16.11+: only project members with Developer or higher download
+    paths:
+      - "*.md"
+      - "*.json"
+      - "*.html"
+      - sbom/
+      - vex/
+      - reports/
+      - cra/
+    exclude:
+      - ".cache/**/*"
+
+# The default job: the sbom-audit container image (Python, git, syft, osv-scanner, gitleaks at the pins above).
+sbom-audit:
+  extends: .sbom-audit-base
+  image:
+    name: "$SBOM_AUDIT_IMAGE"
+    entrypoint: [""]
+    # the image runs as an unprivileged user by default; the runner's build folder belongs to root
+    docker:
+      user: root
+
+# Without the image (for runners that cannot pull from ghcr.io): override the job in your .gitlab-ci.yml with
+#   sbom-audit:
+#     extends: .sbom-audit-without-image
+.sbom-audit-without-image:
+  extends: .sbom-audit-base
+  image: "python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64"
+  before_script:
+    - |
+      set -eu
+      apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl git >/dev/null
+      cd "$(mktemp -d)"
+      base="https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}"
+      curl -sSfLO "$base/syft_${SYFT_VERSION}_linux_amd64.tar.gz"
+      curl -sSfLO "$base/syft_${SYFT_VERSION}_checksums.txt"
+      sha256sum -c --ignore-missing "syft_${SYFT_VERSION}_checksums.txt"
+      tar -xz -C /usr/local/bin -f "syft_${SYFT_VERSION}_linux_amd64.tar.gz" syft
+      base="https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}"
+      curl -sSfLO "$base/osv-scanner_linux_amd64"
+      curl -sSfLO "$base/osv-scanner_SHA256SUMS"
+      sha256sum -c --ignore-missing osv-scanner_SHA256SUMS
+      install -m 0755 osv-scanner_linux_amd64 /usr/local/bin/osv-scanner
+      base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+      curl -sSfLO "$base/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+      curl -sSfLO "$base/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+      sha256sum -c --ignore-missing "gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+      tar -xz -C /usr/local/bin -f "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" gitleaks
+      pip install --quiet --no-cache-dir "git+https://github.com/Wuesteon/sbom-audit@${SBOM_AUDIT_REF}"
+      cd "$CI_PROJECT_DIR"

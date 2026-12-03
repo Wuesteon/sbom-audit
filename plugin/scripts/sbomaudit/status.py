@@ -253,7 +253,7 @@ def _counts(rep: dict, now_open: dict, secrets: dict | None, hosts: dict | None 
 def build(rep: dict, *, secrets: dict | None, previous: dict | None, duration_s: float,
           exit_code: int | None, run_host: str, mode: str, commit: dict | None = None,
           push: dict | None = None, visibility: str = "unknown", last_assessment: str | None = None,
-          proposal: str | None = None, hosts: dict | None = None) -> dict:
+          proposal: str | None = None, hosts: dict | None = None, cra_cases: list | None = None) -> dict:
     """The `status.json` document for one run. `hosts` is the `hosts.json` document, passed only when
     `[hosts]` is active (a missing document then reads as `{}`: never checked)."""
     now_open = open_sets(rep, secrets, hosts)
@@ -270,6 +270,7 @@ def build(rep: dict, *, secrets: dict | None, previous: dict | None, duration_s:
         "last_assessment": last_assessment, "assessment_proposal": proposal,
         "commit": commit, "push": dict(push) if push is not None else {"status": "skipped", "detail": ""},
         "visibility": visibility, "cra_products_open": [],
+        "cra_cases": list(cra_cases or []),          # open CRA Art. 14 cases (cases.status_entries)
     }
 
 
@@ -439,6 +440,39 @@ RUN_HINT = "/sbom-audit:run (CLI: sbom_audit_cli.py run)"
 ASSESS_HINT = "/sbom-audit:assess (CLI: sbom_audit_cli.py assess draft)"
 
 
+CASE_SOON = dt.timedelta(hours=24)
+CASE_STEPS = {"early_warning": "early warning", "notification": "notification", "final_report": "final report"}
+
+
+def _span(delta: dt.timedelta) -> str:
+    seconds = int(abs(delta.total_seconds()))
+    days, rest = divmod(seconds, 86400)
+    hours, rest = divmod(rest, 3600)
+    if days:
+        return f"{days} d {hours} h" if hours else f"{days} d"
+    return f"{hours} h" if hours else f"{max(rest // 60, 1)} min"
+
+
+def _case_alert(status: dict, now: dt.datetime, overdue: bool) -> str | None:
+    """The most urgent CRA case step that is overdue (or, with `overdue` False, due within 24 h)."""
+    rows = []
+    for c in status.get("cra_cases") or []:
+        if not isinstance(c, dict) or not isinstance(c.get("due"), str) or c.get("next_step") not in CASE_STEPS:
+            continue
+        due = _parse(c["due"])
+        if due is None:
+            continue
+        left = _aware(due) - _aware(now)
+        if (left < dt.timedelta(0)) if overdue else (dt.timedelta(0) <= left <= CASE_SOON):
+            rows.append((left, str(c.get("id")), CASE_STEPS[c["next_step"]]))
+    if not rows:
+        return None
+    rows.sort()
+    left, cid, step = rows[0]
+    text = f"CRA case {cid}: {step} " + (f"overdue by {_span(left)}" if overdue else f"due in {_span(left)}")
+    return text + (f" (+{len(rows) - 1} more)" if len(rows) > 1 else "") + "; see STATUS.md"
+
+
 def severity_line(status: dict, scheduler: dict | None, now: dt.datetime) -> str:
     """One line, most urgent condition first (the order of `rules` is the precedence)."""
     counts, deltas = status["counts"], status["deltas"]
@@ -450,10 +484,13 @@ def severity_line(status: dict, scheduler: dict | None, now: dt.datetime) -> str
     sched_failed = _scheduler_failed(scheduler, now)
     hosts = counts.get("hosts") or {}
     not_checked = _hosts_not_checked(status, now)
+    case_overdue, case_soon = _case_alert(status, now, True), _case_alert(status, now, False)
     rules = [
         (status.get("exit_code") is None, "set up, no run yet; run " + RUN_HINT),   # setup's placeholder
         ((status.get("exit_code") or 0) >= 2,
          f"last run FAILED (exit {status.get('exit_code')}); see STATUS.md"),
+        (bool(case_overdue), case_overdue),         # a legal deadline outranks every finding
+        (bool(case_soon), case_soon),
         (sched_failed, sched_failed),
         (overdue or missed, _stale_text(age, overdue, missed)),
         (secrets["A"] > 0,
@@ -565,6 +602,30 @@ def _scheduler_lines(scheduler: dict | None, now: dt.datetime) -> list[str]:
     return L
 
 
+def _cases_lines(status: dict, now: dt.datetime) -> list[str]:
+    rows = [c for c in status.get("cra_cases") or [] if isinstance(c, dict)]
+    if not rows:
+        return []
+    L = ["## CRA reporting cases", "",
+         "Open Art. 14 cases recorded with `cra case`. The decision whether a case is reportable and every "
+         "submission are the manufacturer's; the tool only keeps the record and the clock. Details: "
+         "`cra case show <case>`.", ""]
+    for c in rows:
+        step = CASE_STEPS.get(c.get("next_step"))
+        due = _parse(c["due"]) if isinstance(c.get("due"), str) else None
+        if step and due:
+            left = _aware(due) - _aware(now)
+            state = f"{step} OVERDUE by {_span(left)}" if left < dt.timedelta(0) else f"{step} due in {_span(left)}"
+            state += f" ({due.astimezone(dt.timezone.utc):%Y-%m-%d %H:%M} UTC)"
+        elif step:
+            state = f"{step} waiting (its clock has not started)"
+        else:
+            state = "nothing due"
+        L.append(f"- {md(c.get('product'))}/{md(c.get('id'))}: {md(c.get('type'))}, decision "
+                 f"{md(c.get('decision') or 'pending')}; next: {state}")
+    return L + [""]
+
+
 def render_md(status: dict, scheduler: dict | None, now: dt.datetime | None = None) -> str:
     """STATUS.md text; the severity line is relative to `now` (default: the run's own time)."""
     c, push = status["commit"], status["push"]
@@ -572,7 +633,7 @@ def render_md(status: dict, scheduler: dict | None, now: dt.datetime | None = No
     L = [f"# sbom-audit status {status['generated_at'][:10]}", "",
          f"Run host `{status['run_host']}`, sbom-audit {status['plugin_version']}, mode {status['mode']}, "
          f"duration {status['duration_s']} s, exit {'–' if status['exit_code'] is None else status['exit_code']}.", "",
-         severity_line(status, scheduler, now), "", "## Since last run", "",
+         severity_line(status, scheduler, now), ""] + _cases_lines(status, now) + ["## Since last run", "",
          "*Resolved* means no longer open: fixed, or closed by a VEX decision. *No longer counted* means the "
          "advisory left this set (its severity, KEV flag or production scope changed, or a VEX decision covers only "
          "some projects) but AUDIT.md still reports it.",

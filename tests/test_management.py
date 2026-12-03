@@ -637,6 +637,27 @@ class TestWordingAndTimes(ManagementTestCase):
             self.assertEqual(digits(ref), digits(en_ref), key)
             self.assertEqual(roman(ref), roman(en_ref), key)
 
+    def test_cra_cases_table_in_both_languages_without_incident_titles(self):
+        out = self.cra_folder()
+        doc = json.loads((out / "cra.json").read_text())
+        doc["products"]["shop"]["cases"] = [
+            {"id": "2026-11-09-cve-2026-0001", "product": "shop", "type": "vulnerability",
+             "subject": "CVE-2026-0001", "decision": "reportable", "closed": False, "next_step": "notification",
+             "due": "2026-11-12T08:00:00Z", "state": "due"},
+            {"id": "2026-11-08-breach", "product": "shop", "type": "incident", "subject": None,
+             "decision": None, "closed": False, "next_step": "early_warning", "due": "2026-11-09T07:00:00Z",
+             "state": "overdue"}]
+        write_json(out / "cra.json", doc)
+        en = text_of(management.render(management.load(out), lang="en"))
+        for needle in ("Art. 14 reporting cases", "2026-11-09-cve-2026-0001",
+                       "actively exploited vulnerability: CVE-2026-0001", "notification (due)", "2026-11-12 08:00",
+                       "severe incident", "early warning (OVERDUE)", "pending"):
+            self.assertIn(needle, en)
+        de = text_of(management.render(management.load(out), lang="de"))
+        for needle in ("Meldefälle nach Art. 14", "Frühwarnung (ÜBERFÄLLIG)", "meldepflichtig", "offen"):
+            self.assertIn(needle, de)
+        self.assertEqual(set(management.STRINGS["en"]["cra_case_step"]), set(management.STRINGS["de"]["cra_case_step"]))
+
     def test_times_are_shown_in_the_run_zone(self):
         out = full_folder(self.tmp / "security")
         doc = json.loads((out / "audit.json").read_text())

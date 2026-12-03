@@ -1,5 +1,118 @@
 # Changelog
 
+## 1.5.0 — 2026-12-03
+
+The EU Cyber Resilience Act release: what a manufacturer has to report, publish and keep, built from the
+evidence sbom-audit already holds. Art. 14 reporting cases track the 24 h / 72 h / final-report deadlines
+and fill a sheet for ENISA's Single Reporting Platform (SRP). `csaf` writes CSAF 2.0 advisories for
+`/.well-known/csaf/`. `cra techdoc` exports a hashed technical documentation bundle per release in Annex
+VII order. Opt-in NVD CPE matching covers C/C++ and binary components OSV cannot match. sbom-audit now
+installs with pipx, runs as a container and ships a GitLab CI template. The tool submits, uploads and
+publishes nothing, and never decides whether a case is reportable or a product compliant.
+
+Art. 14 in short: since 11 September 2026 a manufacturer that becomes aware of an actively exploited
+vulnerability or a severe incident in a product has 24 hours for the early warning and 72 hours for the
+notification to the SRP, which has no API and is English only. `cra case` records what you knew when,
+your decision and each submission, computes the deadlines, shows them wherever you already look, and
+writes a sheet with every SRP field in the platform's numbering, filled from the audit where it can be.
+
+**Upgrade note.** Nothing changes until you use a new command or turn on `[nvd]`: no new outbound host by
+default, no new exit code. `audit.json` advisories gain `cvss_vector` when the record has a CVSS 3 vector.
+With `[cra.products]` configured, `run` and `cra check` now print one line per KEV finding in a product
+that has no case; it is a reminder, not a decision, and does not change the exit code. `status.json` gains
+the key `cra_cases` (an empty list without cases). With `[nvd] enabled = true`, `run` contacts
+`services.nvd.nist.gov` (vendor:product names only) and a failed or capped NVD lookup makes the exit code
+2, like endoflife.date and the registries.
+
+### Added
+- `cra case open | decide | record | list | show`. The writing commands print a plan and write only with
+  `--yes`; `SBOM_AUDIT_READ_ONLY=1` makes them exit 5. Times need a zone (`2026-12-05T21:40+01:00`, `Z`
+  or `now`); a time without one, in the future or before the awareness time is refused with exit 2, as
+  is a submission without a `reportable` decision, a step out of order or a second record of a step
+  without `--correct` (which keeps the earlier entry).
+- Deadlines: early warning awareness + 24 h, notification awareness + 72 h, final report 14 days after
+  `measure_available` (vulnerability) or one calendar month after the notification (incident). Each step
+  reads done (and how late), due, overdue, waiting or n/a. When the SRP's own 72 h counter (48 h after the
+  early-warning submission, ENISA SRP FAQ 26) falls earlier, `show` and the sheet give both times.
+- Files per case under `cra/<product>/cases/<case>/`: `case.json` (append-only events, the audit facts
+  at opening kept as evidence), `answers.md` (your answers per SRP field; created once, never
+  overwritten) and `srp.md` (every field of the CRA SRP Glossary v1.7, 27 November 2026, per stage, with
+  value, source, length limit and which required fields are still empty; the CSIRT designated as
+  coordinator for your main establishment, from ENISA's list of 10 September 2026).
+- Config: `[cra] main_establishment` and, per product, `member_states`, `type`, `class` and `category`
+  (SRP fields 5, 8, 9, 10). An unknown Member State code, type or class is a config error.
+- `log.md`: one line per case event, with the SRP reference but no free text.
+- `status.json` `cra_cases`, a "CRA reporting cases" section in `STATUS.md`, and two status-line rules
+  right after "last run FAILED": a step overdue, then a step due within 24 hours. The session hook has
+  the same rules.
+- `cra check` / `CRA.md` / `cra.json`: the reporting obligation's note lists open cases with their next
+  deadline and KEV findings without a case; `cra.json` products have `cases`. `cra check` and `run`
+  rewrite every `srp.md`.
+- `REPORT.html` (EN, DE): a table of reporting cases per product in the CRA section; an incident's title
+  is never shown there.
+- `/sbom-audit:cra case`: asks for the awareness time with its zone, shows the plan, records after one
+  confirmation, and writes answers only as you dictate them.
+
+- `csaf build <project> <vuln-id>` (plan; `--yes` writes), `csaf list`, `csaf validate [<file> …]`: CSAF
+  2.0 documents (OASIS Standard, 18 November 2022; 2.1 is not yet an OASIS Standard), profile
+  `csaf_security_advisory` or `csaf_vex`, `--status draft|interim|final`. Product tree from the release
+  tags in `releases.json`; product status from OpenVEX first, then the audit per release, never guessed for
+  a release without evidence; flags from VEX justifications, the VEX impact statement as threat, a KEV
+  listing as exploit status, `vendor_fix` naming the first fixed release; the OSV summary is quoted,
+  every other text comes from your options. Changed content gets a new version and revision-history
+  entry; identical content is left untouched. Output under `csaf/` in the provider layout of section 7.1
+  (`white/<year>/`, `.sha256`, `.sha512`, `index.txt`, `changes.csv`, a `provider-metadata.json` draft),
+  optional `--sign` with a local gpg, otherwise marked unsigned. Every generated document must pass the
+  section 6.1 mandatory tests before it is written; `csaf validate` runs them on any file (exit 1 failed,
+  2 unreadable). New config table `[csaf]` (`publisher_name` and an https `publisher_namespace` required).
+  The `advisories` row of `CRA.md` lists the documents found.
+- `cra techdoc export <product> [--release <tag>] [--tar]` (plan; `--yes` writes), `cra techdoc verify`,
+  `cra techdoc list`: a technical documentation bundle under `cra/<product>/techdoc/<tag>/` with
+  `TECHDOC.md` in Annex VII order (each point attached, partly attached, starter not filled in, or
+  manufacturer to supply), copies of the release's SBOM, release row, audit excerpt, VEX, CRA overview,
+  the manufacturer's documents, the Art. 14 cases and the released CSAF advisories, an Annex V
+  declaration starter when none exists, `bundle.json` with a retention date (Art. 13(13): the later of
+  10 years after placing on the market and the support period) and `SHA256SUMS` (`sha256sum -c`
+  compatible); `--tar` adds a deterministic archive. A bundle is never overwritten: a second export writes
+  `<tag>-2`. `verify` exits 0 unchanged, 1 changed or missing, 2 unreadable. `cra check` names the latest
+  bundle in the technical documentation row.
+- Opt-in NVD CPE matching (`[nvd] enabled = true`, `api_key_env`, `max_requests`, `include_guessed`) for
+  components OSV cannot match: conan, vcpkg, generic and git-hosted C/C++ packages and Syft's binary
+  classifier. The CPE comes from an imported build SBOM, the binary classifier or a table of 54 common C
+  libraries checked against NVD; Syft's name guesses are skipped unless `include_guessed`. Only
+  `vulnerable` match criteria with the target software count; a match without version bounds is low
+  confidence, one inside an AND configuration is marked platform-dependent; a version that cannot be
+  ordered is listed, never guessed. Rows carry source `nvd`, the CPE, its origin and confidence, the
+  criteria, CVSS and CWE, get KEV, EPSS and VEX like any finding, and appear in a new `AUDIT.md` section
+  "C/C++ and binary components (NVD CPE matches)", in `issues.json` (marked CPE-based), `REPORT.html` and
+  `STATUS.md`. 6.5 s between requests (2 s with `NVD_API_KEY`, read from the environment, never stored or
+  printed), retries on 403/429/5xx, a 24 h cache under `.cache/nvd/`, a request cap with an incomplete
+  note; a stale cache is reported as stale.
+
+- Install without Claude Code: `pipx install "git+https://github.com/Wuesteon/sbom-audit@sbom-audit--v1.5.0"`
+  gives a `sbom-audit` command (still standard library only; the templates, secret rules and skills ship
+  inside the package, found through the new `sbomaudit/paths.py`; the plugin layout is unchanged). The
+  wheel and sdist are attached to every GitHub release.
+- Container image `ghcr.io/wuesteon/sbom-audit:<version>` (amd64, arm64; `Dockerfile` in the repository):
+  git, syft, osv-scanner and gitleaks at the same pinned, checksum-verified versions as the GitHub Actions
+  template, a non-root user, OCI labels. Mount your folder at `/work`.
+- GitLab CI template `plugin/templates/gitlab-ci/sbom-audit.gitlab-ci.yml`: a scheduled run in the
+  container, `security/` kept as job artifacts, exit 1 (findings) a warning, exit 2 or higher a failure.
+- CI builds the wheel and the container on every push; a release tag pushes the image to ghcr.io and
+  attaches the wheel and sdist to the release (`.github/workflows/release.yml`).
+
+### Documentation
+- `docs/without-claude-code.md`: pipx, container, GitLab CI and GitHub Actions.
+- Evals, 2026-12-03 (three runs per arm): every case at or above 0.8 with the plugin (`assess`, `hosts`,
+  `run`, `setup` 1.00, `secrets` 0.92, `lookup` 0.89, `incident` 0.83); no eval exception is recorded for
+  1.5.0. Details in `CONTRIBUTING.md`.
+- `CONTRIBUTING.md`: the release steps bump the GitLab template ref and image tag too.
+- `docs/reference.md`: sections "Reporting cases (Art. 14)", "CSAF advisories", "Technical documentation
+  export" and the NVD source, the new config keys, files and sources.
+- `docs/limitations.md`: NVD CPE matching (name-based CPE choice, NVD's partial enrichment since April
+  2026, backported patches).
+- Design: `docs/superpowers/specs/2026-12-03-cra-cases-design.md`.
+
 ## 1.4.2 — 2026-11-24
 
 One fix in host mode: packages from a repository outside the distribution were matched against the
