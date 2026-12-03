@@ -210,7 +210,7 @@ Everything the skills do runs through one stdlib Python CLI; other coding agents
 can call it directly. Install it with pipx (syft, osv-scanner and gitleaks as above):
 
 ```bash
-pipx install "git+https://github.com/Wuesteon/sbom-audit@sbom-audit--v1.5.1"
+pipx install "git+https://github.com/Wuesteon/sbom-audit@sbom-audit--v1.5.2"
 sbom-audit setup && sbom-audit run
 ```
 
@@ -219,7 +219,7 @@ versions and runs as a non-root user:
 
 ```bash
 docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work \
-  ghcr.io/wuesteon/sbom-audit:1.5.1 run
+  ghcr.io/wuesteon/sbom-audit:1.5.2 run
 ```
 
 For CI there are two templates: `plugin/templates/github-actions/sbom-audit.yml` for GitHub Actions and

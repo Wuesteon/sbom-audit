@@ -82,6 +82,17 @@ class ValueShapeTests(unittest.TestCase):
             self.assertIsNone(cl.value_context("generic-api-key", value), "a key-like value is kept")
             self.assertEqual(cl.classify("generic-api-key", value, CLASSES)[0], "B", "a key-like value stays B")
 
+    def test_generic_api_key_without_a_digit_is_kept_unless_it_is_identifier_words(self):
+        # a generated key can hold no digit: 0.4 % of 32-character base64 keys, 6 % of 16-character
+        # alphanumeric ones. Until 1.5.2 every digit-free value was "words" and dropped to class C.
+        for value in ("qZxRtWbKmNpLsVcYdHfGjAeUoIiEyTuR", "AbCdEfGhIjKlMnOp", "xKqWzLmNbVcXzAsD",
+                      "prefix_qZxRtWbKmNpLsVcY", "aBcDeFgHiJkLmNoPqRsT-uVwXyZaBcDe"):
+            self.assertIsNone(cl.value_context("generic-api-key", value), value)
+            self.assertEqual(cl.classify("generic-api-key", value, CLASSES)[0], "B", value)
+        for value in ("apiKey", "getUserName", "MY_SECRET_KEY", "Bearer", "your-api-key-here", "SomeConfigValue",
+                      "changeme", "Password"):
+            self.assertEqual(cl.value_context("generic-api-key", value), "not-a-credential", value)
+
     def test_variable_references_are_placeholders_for_curl_and_generic_rules_only(self):
         for rule in ("generic-api-key", "curl-auth-header", "curl-auth-user"):
             for value in ('"${API_KEY}:"', "$SERVICE_TOKEN", "{{ .Site.Params.key }}", "%API_KEY%"):
@@ -96,7 +107,8 @@ class ValueShapeTests(unittest.TestCase):
         guard_classes = guard.load_classes(str(cl.CLASSES_PATH))
         samples = [("private-key", pem()), ("private-key", "-----BEGIN PRIVATE KEY----- text -----END PRIVATE KEY-----"),
                    ("generic-api-key", "org.example.Thing"), ("generic-api-key", token()),
-                   ("curl-auth-user", "${KEY}:"), ("generic-api-key", "v1.2.3")]
+                   ("curl-auth-user", "${KEY}:"), ("generic-api-key", "v1.2.3"),
+                   ("generic-api-key", "qZxRtWbKmNpLsVcYdHfGjAeUoIiEyTuR"), ("generic-api-key", "MY_SECRET_KEY")]
         for rule, value in samples:
             self.assertEqual(guard.value_context(rule, value), cl.value_context(rule, value), f"parity {rule}")
             self.assertEqual(guard.classify(rule, value, guard_classes)[0], cl.classify(rule, value, CLASSES)[0],

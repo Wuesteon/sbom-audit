@@ -285,7 +285,10 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(st.read(self.tmp / "nowhere") is None, "missing reads as None")
         (self.tmp / "o" / st.SECRETS_JSON).write_text("{nope", encoding="utf-8")
         self.assertTrue(st.read(self.tmp / "o") is None, "unparsable reads as None")
-        expected = hashlib.sha256(engine.RULES_PATH.read_bytes() + classify.CLASSES_PATH.read_bytes()).hexdigest()[:16]
+        shapes = "\n".join(classify.VALUE_SHAPE_PATTERNS).encode("utf-8")
+        expected = hashlib.sha256(engine.RULES_PATH.read_bytes() + classify.CLASSES_PATH.read_bytes()
+                                  + shapes).hexdigest()[:16]
+        self.assertIn(classify._WORDS.pattern, classify.VALUE_SHAPE_PATTERNS, "a value-shape change forces a rescan")
         self.assertTrue(st.rules_hash() == expected and len(expected) == 16, "rules hash")
         self.assertTrue(st.plugin_minor() == ".".join(__version__.split(".")[:2]), "derived from __version__")
         self.assertTrue(("reopened_from", "rotated_on", "base_class", "context") == findings.FIELDS[-4:],
