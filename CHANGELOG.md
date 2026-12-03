@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.5.1 — 2026-12-04
+
+One fix for runs on a fresh checkout, the normal case in CI: projects listed only as
+`github = "owner/repo"` were not scanned there. Found by running the GitLab CI template of 1.5.0 locally
+(gitlab-ci-local) on the published container image.
+
+### Fixed
+- `run` and `scan` now bare-clone every `github = "owner/repo"` project that has no clone yet before they
+  look for projects. Until now only the secrets step at the end of a run cloned them, after the scan.
+  On a fresh checkout (every GitLab CI and GitHub Actions job) these projects had no SBOM and no
+  vulnerability audit, and a portfolio made only of such projects stopped with "no git repository found"
+  (exit 2) before anything ran. A clone that fails is logged as `could not clone <owner/repo>` and the run
+  goes on; projects in `ignore_projects` are not cloned. Existing clones are fetched by the secrets step
+  as before.
+
+### Upgrade note
+- Bump `SBOM_AUDIT_REF` (and in the GitLab template `SBOM_AUDIT_IMAGE`) to 1.5.1. The first CI run after
+  the upgrade scans the GitHub-only projects for the first time, so `AUDIT.md` and `ISSUES.md` can grow
+  and the exit code can change from 0 to 1.
+
+### Documentation
+- Evals, 2026-12-04 (three runs per arm): `assess`, `hosts`, `lookup`, `run`, `setup` 1.00, `incident`
+  0.92 with the plugin. `secrets` scored 0.75 in the full run (one run at 0.50 whose list two of three
+  judges rejected) and 0.88 in a rerun of that case; no eval exception is recorded for 1.5.1. Details
+  in `CONTRIBUTING.md`.
+
 ## 1.5.0 — 2026-12-03
 
 The EU Cyber Resilience Act release: what a manufacturer has to report, publish and keep, built from the

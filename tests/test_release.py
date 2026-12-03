@@ -105,16 +105,26 @@ class ReleaseTests(unittest.TestCase):
 
     def test_changelog_has_1_5_0_section(self):
         text = (ROOT / "CHANGELOG.md").read_text()
-        self.assertRegex(text, r"^# Changelog\n\n## 1\.5\.0 — 2026-12-03\n")
+        self.assertRegex(text, r"\n## 1\.5\.0 — 2026-12-03\n")
         self.assertLess(text.find("## 1.5.0"), text.find("## 1.4.2"), "newest entry first")
         section = text.split("## 1.5.0", 1)[1].split("\n## ", 1)[0]
         for needle in ("cra case", "Upgrade note", "cra_cases", "--yes", "SBOM_AUDIT_READ_ONLY=1", "srp.md",
                        "answers.md", "FAQ 26", "REPORT.html", "never decides"):
             self.assertIn(needle, section, needle)
         self.assertNotIn("—", section.split("\n", 1)[1], "no em dash in the entry's text")
-        self.assertEqual(VERSION, "1.5.0")
+
+    def test_changelog_has_1_5_1_section(self):
+        text = (ROOT / "CHANGELOG.md").read_text()
+        self.assertRegex(text, r"^# Changelog\n\n## 1\.5\.1 — 2026-12-04\n")
+        self.assertLess(text.find("## 1.5.1"), text.find("## 1.5.0"), "newest entry first")
+        section = text.split("## 1.5.1", 1)[1].split("\n## ", 1)[0]
+        for needle in ("### Fixed", "github = \"owner/repo\"", "no git repository found", "could not clone",
+                       "ignore_projects", "Upgrade note", "SBOM_AUDIT_IMAGE"):
+            self.assertIn(needle, section, needle)
+        self.assertNotIn("—", section.split("\n", 1)[1], "no em dash in the entry's text")
+        self.assertEqual(VERSION, "1.5.1")
         template = (ROOT / "plugin" / "templates" / "github-actions" / "sbom-audit.yml").read_text()
-        self.assertIn('SBOM_AUDIT_REF: "sbom-audit--v1.5.0"', template)
+        self.assertIn('SBOM_AUDIT_REF: "sbom-audit--v1.5.1"', template)
 
     def test_changelog_has_1_0_0_section(self):
         text = (ROOT / "CHANGELOG.md").read_text()

@@ -1,3 +1,3 @@
 """sbom-audit: portfolio SBOMs, vulnerability audit, OpenVEX decisions."""
 
-__version__ = "1.5.0"
+__version__ = "1.5.1"

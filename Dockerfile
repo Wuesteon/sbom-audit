@@ -1,6 +1,6 @@
 # sbom-audit container: the CLI plus git, syft, osv-scanner and gitleaks at the pinned versions.
 #
-#   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work ghcr.io/wuesteon/sbom-audit:1.5.0 run --no-fetch
+#   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work ghcr.io/wuesteon/sbom-audit:1.5.1 run --no-fetch
 #
 # Mount layout: /work is the folder that holds your repositories (portfolio mode) or one repository
 # (single-repo mode); the evidence is written to /work/security/ as on the host. Mount nothing else.

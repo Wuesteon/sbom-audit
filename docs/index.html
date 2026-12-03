@@ -216,7 +216,7 @@
 <header class="hero">
   <div class="hero-top">
     <h1>sbom-audit</h1>
-    <span class="ver">Claude Code plugin, version 1.5.0</span>
+    <span class="ver">Claude Code plugin, version 1.5.1</span>
   </div>
   <p class="lede">Know what every repository in a folder is built from, and whether today's advisory touches it.</p>
   <p>It reads the committed branches of every repo (<code>main</code> and <code>dev</code> by default), never your working copy, writes one software bill of materials per project and branch, checks it against the public vulnerability databases, and leaves the evidence in a <code>security/</code> folder with its own history. Claude does the part the databases cannot: the sweep for incidents that are too fresh, the triage, and a written assessment with actions per project.</p>
@@ -511,16 +511,16 @@ cd ~/projects &amp;&amp; claude       <span class="c"># the folder that holds yo
 /sbom-audit:setup --init-git  <span class="c"># once</span>
 /sbom-audit:run               <span class="c"># a few minutes; ends with STATUS.md and an assessment</span></code></pre>
   <p>Without Claude Code, in a shell, another agent or CI: install the same CLI with pipx, or use the container, which brings git, syft, osv-scanner and gitleaks at pinned, checksum-verified versions and runs as a non-root user. GitHub Actions and GitLab CI templates are in <code>plugin/templates/</code>; see <a href="https://github.com/Wuesteon/sbom-audit/blob/main/docs/without-claude-code.md">without Claude Code</a>.</p>
-<pre><code>pipx install "git+https://github.com/Wuesteon/sbom-audit@sbom-audit--v1.5.0"
+<pre><code>pipx install "git+https://github.com/Wuesteon/sbom-audit@sbom-audit--v1.5.1"
 sbom-audit setup &amp;&amp; sbom-audit run
 
 docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work \
-  ghcr.io/wuesteon/sbom-audit:1.5.0 run</code></pre>
+  ghcr.io/wuesteon/sbom-audit:1.5.1 run</code></pre>
   <p class="muted" style="font-size:15px;">Exit codes of <code>run</code>: 0 clean, 1 findings present, 2 a source failed and its section is empty rather than clean, 3 a malformed VEX file, 4 a required tool is missing, checked before anything is written, 5 read-only mode (<code>SBOM_AUDIT_READ_ONLY=1</code>), nothing written.</p>
 </section>
 
 <footer>
-  <span>sbom-audit 1.5.0, MIT licence</span>
+  <span>sbom-audit 1.5.1, MIT licence</span>
   <span><a href="https://github.com/Wuesteon/sbom-audit">github.com/Wuesteon/sbom-audit</a></span>
   <span><a href="https://github.com/Wuesteon/sbom-audit/blob/main/docs/reference.md">Reference</a></span>
   <span>Nils Weiser, <a href="https://waiser.dev">waiser.dev</a></span>

@@ -664,7 +664,8 @@ def discover(cfg: Config) -> list[Project]:
 
 
 def _cloned_github_projects(cfg: Config) -> list[Project]:
-    """GitHub-only projects whose bare clone already exists (no network here; the secrets step clones)."""
+    """GitHub-only projects whose bare clone already exists (no network here: `run` and `scan`
+    clone the missing ones before they discover, the secrets step fetches them)."""
     found = []
     for name, slug in github_only_projects(cfg):
         if name in cfg.ignore_projects:

@@ -620,8 +620,38 @@ def skipped_warning(skipped: list[dict]) -> str:
             "the exit code covers only the scanned projects")
 
 
+def clone_missing_github_projects(cfg: Config, log=None, git=None, clone_url=None) -> list[dict]:
+    """Bare-clone the `github = "owner/repo"` projects that have no clone yet, before the scan looks for
+    projects. Without it a fresh checkout (every CI job) found them only at the end of the run, in the
+    secrets step, and never scanned them. Existing clones are left to the secrets step, which fetches them.
+    Returns the failures ({"repo", "error"}); each is also logged. Never raises."""
+    from .secrets import discovery, scope
+    say = log or (lambda msg: None)
+    protocol = cfg.discovery.protocol
+    url_key = discovery.CLONE_URL_KEYS.get(protocol, "sshUrl")
+    clone_url = clone_url or (lambda slug: scope._default_clone_url(slug, protocol))
+    entries = []
+    for name, slug in config.github_only_projects(cfg):
+        if name in cfg.ignore_projects:
+            continue
+        try:
+            if config.bare_clone_path(cfg.out, str(slug)).is_dir():
+                continue
+        except ValueError:
+            continue
+        entries.append({"nameWithOwner": str(slug), url_key: clone_url(str(slug))})
+    if not entries:
+        return []
+    kwargs = {"git": git} if git is not None else {}
+    _, failures = discovery.sync(cfg.out, entries, log=say, protocol=protocol, fetch=False, **kwargs)
+    for failure in failures:
+        say(f"could not clone {failure['repo']}: {failure['error']}")
+    return failures
+
+
 def cli_run(args) -> int:
     cfg = config.load(args.out, root=args.root)
+    clone_missing_github_projects(cfg, print)
     if not config.discover(cfg):                # an empty portfolio is not a clean one
         print(f"no git repository found under {cfg.root}: start Claude Code in the folder that holds your "
               f"repositories (or inside one), or check ignore_projects in {config.CONFIG_NAME}")
