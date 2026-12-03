@@ -214,7 +214,7 @@ also finds the call site but starts no verifier agent.
    pins, and update `docs/index.html` if the feature set changed. In
    `plugin/templates/gitlab-ci/sbom-audit.gitlab-ci.yml` update `SBOM_AUDIT_REF`, the image tag in
    `SBOM_AUDIT_IMAGE` and the version in the `include` URL of the header comment, and the versions in the install commands of
-   `docs/without-claude-code.md`;
+   `docs/without-claude-code.md`, `README.md` and `docs/index.html`;
    `tests/test_packaging.py` fails while any of them names another version. The pinned tool versions
    (`SYFT_VERSION`, `OSV_SCANNER_VERSION`, `GITLEAKS_VERSION`) live in three files that must agree
    (`tests/test_packaging.py` checks): the GitHub Actions template, the GitLab CI template and the `ARG`s in
