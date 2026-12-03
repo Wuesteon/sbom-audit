@@ -34,7 +34,7 @@ raises, across the whole portfolio:
 - *Did a credential ever land in git history?*
 - *What did we decide about this finding last time?*
 
-It only reads git objects (`git archive`, never your working tree) and writes into `security/`. It
+It reads the committed code of each branch (`git archive`, never your working tree) and writes into `security/`. It
 never fixes code or opens pull requests; it hands you a prioritised work list instead.
 
 ## New in 1.5: the EU Cyber Resilience Act, end to end
@@ -215,7 +215,8 @@ with no network call.
 
 ## Privacy
 
-No source code, SBOM or secret value leaves your machine.
+The plugin's own scripts send no source code, SBOM or secret value anywhere. Claude, like in any
+Claude Code session, sees the reports and the code excerpts it opens to check a finding.
 
 - **Always:** package names, versions or advisory ids go to public databases (osv.dev, endoflife.date,
   the npm/PyPI/JSR registries, api.github.com); the CISA KEV list and FIRST's EPSS file are downloaded

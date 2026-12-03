@@ -104,5 +104,5 @@
 <path class="acc" d="M658 333 H318.0 V288"/>
 <path class="acchead" d="M318.0 280 l-4.5 8 h9 z"/>
 <text class="s" x="330.0" y="322">decisions carry into the next run</text>
-<text class="q" x="28" y="378">Reads git objects only. No source code, SBOM or secret value leaves your machine.</text>
+<text class="q" x="28" y="378">Reads the committed code, never your working copy. Its scripts send no source code, SBOM or secret value anywhere.</text>
 </svg>

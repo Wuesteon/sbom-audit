@@ -136,7 +136,7 @@ def hero(t: dict) -> str:
     out.append(f'<path class="acc" d="M{x4} {y + 3} H{x2 + w2 / 2} V{bottom + 10}"/>')
     out.append(f'<path class="acchead" d="M{x2 + w2 / 2} {bottom + 2} l-4.5 8 h9 z"/>')
     out.append(text(x2 + w2 / 2 + 12, y - 8, "decisions carry into the next run", "s"))
-    out.append(text(28, H - 22, "Reads git objects only. No source code, SBOM or secret value leaves your machine.", "q"))
+    out.append(text(28, H - 22, "Reads the committed code, never your working copy. Its scripts send no source code, SBOM or secret value anywhere.", "q"))
     out.append("</svg>")
     return "\n".join(out)
 
