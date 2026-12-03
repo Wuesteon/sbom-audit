@@ -13,6 +13,9 @@ Layout decisions:
   because a changed host key is a transport-level fact that comes before anything the host reported).
 - KEV is always critical: a `kev` finding is listed under Critical unless a decision accepted it. `warning`
   and `hostkey` findings are critical even if the flag says otherwise.
+- Non-critical snap revision mount unit changes (`change` findings with a `snap` field) are one summarising
+  line in `Fingerprint changes` (added and removed counts, snap names), with their ids in a collapsed block
+  right after the section, so `hosts accept` can still name each one.
 - `vuln` findings (the non-critical per-package vulnerability summaries) have the section `Vulnerabilities`
   between `Lynis warnings` and `Third-party updates`, where the checker ranks them.
 - The `Logins` section starts with `LOGIN_RULE` (what makes a login finding critical and what accepting one
@@ -219,6 +222,15 @@ def _line(host: str, h: dict, f: dict, decisions: dict, *, critical: bool = Fals
     return line
 
 
+def _snap_line(snaps: list[dict]) -> str:
+    """One line for the snap revision mount units added and removed since the baseline (snap refreshes)."""
+    added = sum(1 for f in snaps if str(f.get("id", "")).startswith("change:units:+"))
+    names = ", ".join(core.md(n) for n in sorted({str(f["snap"]) for f in snaps}))
+    return (f"- snap mount units: {added} added, {len(snaps) - added} removed since the baseline, in {names} "
+            "(snap refreshes; not critical: matched by unit name and, for an added unit, its path only; "
+            "`hosts accept` with an id below folds that unit into the baseline)")
+
+
 def _section(title: str, lines: list[str]) -> list[str]:
     return [f"### {title}", "", *lines, ""] if lines else []
 
@@ -272,11 +284,17 @@ def _host_section(name: str, h: dict, decisions: dict, scores: bool = False) -> 
         out += _section("Failed checks", ["These checks did not run, so the host must not be read as clean:", "",
                                           *lines(failed_checks)])
     out += _section("Host key", lines([f for f in critical if f.get("group") == "hostkey"]))
+    snaps = [f for f in rest if f.get("group") == "change" and f.get("snap")]
     for title, groups in SECTIONS:
-        items = lines([f for f in rest if f.get("group") in groups])
+        items = lines([f for f in rest if f.get("group") in groups and f not in snaps])
         if groups == ("login",) and any(f.get("group") == "login" for f in findings):
             items = [LOGIN_RULE, "", *items]
+        if groups == ("change",) and snaps:
+            items.append(_snap_line(snaps))
         out += _section(title, items)
+        if groups == ("change",) and snaps:
+            out += ["<details>", f"<summary>Snap mount unit changes ({len(snaps)})</summary>", "",
+                    *lines(snaps), "", "</details>", ""]
     suggestions = [f for f in rest if f.get("group") == "lynis_suggestion"]
     if suggestions:
         out += [f"<details>", f"<summary>Lynis suggestions ({len(suggestions)})</summary>", "",

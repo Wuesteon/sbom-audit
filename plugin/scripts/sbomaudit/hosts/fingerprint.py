@@ -10,7 +10,12 @@ noise rules that make a normal patch week quiet:
 - a unit or cron file changed or added by a package whose installed version differs from the version
   seen at the last accepted check is `info` ("explained by package update"), and the new value goes into
   the returned `explained` map, which the caller merges into the baseline. Unowned files and owners whose
-  version did not change stay `change`.
+  version did not change stay `change`;
+- an added or removed snap revision mount unit (`snap_name`) is a non-critical `change` with a `snap` field:
+  snapd adds `snap-<name>-<revision>.mount` for every refreshed revision and removes the old one, several
+  times a day. Matched by name only, plus, for an added unit, the path snapd writes it to; the collector sends
+  no unit content, so a root user can give any mount unit such a name (`docs/limitations.md`). A changed
+  snap mount unit stays critical, and none is folded into the baseline on its own: `hosts accept` does that.
 """
 from __future__ import annotations
 
@@ -24,6 +29,10 @@ SECTIONS = ("users", "sudoers", "authorized_keys", "sockets", "units", "cron", "
             "apt_sources", "containers", "host_keys")
 EXPLAINABLE = ("units", "cron")
 URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]*@")
+# `snap-<name>-<revision>.mount` as systemd names snapd's mount units: `-` in the snap name escaped as `\x2d`,
+# an optional parallel-install instance key `_<key>`, a store revision (digits) or a local one (`x<digits>`)
+SNAP_MOUNT = re.compile(r"snap-([a-z0-9](?:[a-z0-9]|\\x2d)*(?:_[a-z0-9]{1,10})?)-(x?[0-9]+)\.mount")
+SNAPD_UNIT_DIR = "/etc/systemd/system/"
 
 
 def is_loopback(addr: str) -> bool:
@@ -93,6 +102,17 @@ def path_of(facts: dict, section: str, key: str) -> str | None:
     return key
 
 
+def snap_name(unit: str, op: str, facts: dict) -> str | None:
+    """The snap name if `unit` is an added (`+`) or removed (`-`) snap revision mount unit, else None. An added
+    one must also sit where snapd writes it; a removed one has no path left to check."""
+    m = SNAP_MOUNT.fullmatch(unit)
+    if not m or op not in ("+", "-"):
+        return None
+    if op == "+" and path_of(facts, "units", unit) != SNAPD_UNIT_DIR + unit:
+        return None
+    return m.group(1).replace("\\x2d", "-")
+
+
 def describe(section: str, op: str, key: str, old: str | None, new: str | None) -> str:
     if op == "+":
         return f"{section}: added {key}" + (f" ({new})" if new else "")
@@ -117,6 +137,10 @@ def diff(baseline: dict, current: dict, facts: dict, packages_seen: dict[str, st
             text = describe(section, op, key, old, new)
             if section == "sockets" and op == "~":
                 findings.append(finding(fid, "info", False, text))
+                continue
+            snap = snap_name(key, op, facts) if section == "units" else None
+            if snap:
+                findings.append({**finding(fid, "change", False, text), "snap": snap})
                 continue
             if section in EXPLAINABLE and op in ("+", "~"):
                 owner = (facts.get("owners") or {}).get(path_of(facts, section, key) or "")

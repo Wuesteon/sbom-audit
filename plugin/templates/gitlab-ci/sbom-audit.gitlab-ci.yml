@@ -4,7 +4,7 @@
 # (run `sbom-audit setup` once). Include this file from .gitlab-ci.yml of that project:
 #
 #   include:
-#     - remote: "https://raw.githubusercontent.com/Wuesteon/sbom-audit/sbom-audit--v1.5.2/plugin/templates/gitlab-ci/sbom-audit.gitlab-ci.yml"
+#     - remote: "https://raw.githubusercontent.com/Wuesteon/sbom-audit/sbom-audit--v1.5.3/plugin/templates/gitlab-ci/sbom-audit.gitlab-ci.yml"
 #
 # then add a pipeline schedule (Build > Pipeline schedules, for example "0 3 * * 6"). The job also runs
 # from "Run pipeline" in the web UI; it never runs on pushes or merge requests.
@@ -26,8 +26,8 @@
 
 variables:
   # The sbom-audit release this pipeline runs; bump it (and the image tag) when you update.
-  SBOM_AUDIT_REF: "sbom-audit--v1.5.2"
-  SBOM_AUDIT_IMAGE: "ghcr.io/wuesteon/sbom-audit:1.5.2"
+  SBOM_AUDIT_REF: "sbom-audit--v1.5.3"
+  SBOM_AUDIT_IMAGE: "ghcr.io/wuesteon/sbom-audit:1.5.3"
   SBOM_AUDIT_GIT_PROTOCOL: https
   # Used only by .sbom-audit-without-image (below); the image carries the same pins.
   # Pinned 2026-11-09, as in the GitHub Actions template; each download is checked against its checksum file.
