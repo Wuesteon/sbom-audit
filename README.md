@@ -1,9 +1,6 @@
 # sbom-audit
 
 [![ci](https://github.com/Wuesteon/sbom-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/Wuesteon/sbom-audit/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-
-[![ci](https://github.com/Wuesteon/sbom-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/Wuesteon/sbom-audit/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/Wuesteon/sbom-audit?label=release)](https://github.com/Wuesteon/sbom-audit/releases)
 [![python](https://img.shields.io/badge/python-3.11%2B%2C%20stdlib%20only-blue.svg)](pyproject.toml)
 [![container](https://img.shields.io/badge/container-ghcr.io%2Fwuesteon%2Fsbom--audit-blue.svg)](https://github.com/Wuesteon/sbom-audit/pkgs/container/sbom-audit)
