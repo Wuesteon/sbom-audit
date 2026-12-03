@@ -422,3 +422,52 @@ class SecretsScopeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GithubOnlyFirstRunTests(unittest.TestCase):
+    """A fresh checkout (a CI job) scans `github = "owner/repo"` projects in its first run."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.out = self.tmp / "security"
+        self.out.mkdir()
+        self.remotes = self.tmp.parent / (self.tmp.name + "-remotes")   # outside the portfolio
+        self.remotes.mkdir()
+        self.addCleanup(shutil.rmtree, self.remotes, ignore_errors=True)
+
+    def _cfg(self, toml: str) -> config.Config:
+        (self.out / config.CONFIG_NAME).write_text(toml)
+        return config.load(self.out)
+
+    def test_missing_clone_is_made_before_discovery(self):
+        from sbomaudit import pipeline
+        src = make_repo(self.remotes, "a", {"a": "1"})
+        cfg = self._cfg('[projects."app"]\ngithub = "owner/a"\n')
+        self.assertEqual(config.discover(cfg), [])
+        lines = []
+        failures = pipeline.clone_missing_github_projects(cfg, lines.append, clone_url=lambda slug: str(src))
+        self.assertEqual(failures, [])
+        self.assertEqual(lines, ["cloned owner/a"])
+        self.assertEqual([p.name for p in config.discover(cfg)], ["app"])
+        # a second call leaves the clone to the secrets step's fetch
+        self.assertEqual(pipeline.clone_missing_github_projects(cfg, lines.append,
+                                                                clone_url=lambda slug: str(src)), [])
+        self.assertEqual(lines, ["cloned owner/a"])
+
+    def test_clone_failure_is_logged_not_raised(self):
+        from sbomaudit import pipeline
+        cfg = self._cfg('[projects."app"]\ngithub = "owner/a"\n')
+        lines = []
+        failures = pipeline.clone_missing_github_projects(cfg, lines.append,
+                                                          clone_url=lambda slug: str(self.remotes / "missing"))
+        self.assertEqual([f["repo"] for f in failures], ["owner/a"])
+        self.assertTrue(lines and lines[-1].startswith("could not clone owner/a: "))
+        self.assertEqual(config.discover(cfg), [])
+
+    def test_ignored_and_local_projects_are_not_cloned(self):
+        from sbomaudit import pipeline
+        cfg = self._cfg('ignore_projects = ["skip"]\n[projects."skip"]\ngithub = "owner/s"\n')
+        calls = []
+        self.assertEqual(pipeline.clone_missing_github_projects(cfg, git=lambda *a, **k: calls.append(a)), [])
+        self.assertEqual(calls, [])

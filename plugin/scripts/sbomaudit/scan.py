@@ -390,6 +390,8 @@ def cli(args) -> int:
     if missing:
         print(preflight.message(missing))
         return 4
+    from .pipeline import clone_missing_github_projects   # pipeline imports this module
+    clone_missing_github_projects(cfg, print)
     result = scan(cfg, only=args.only, fetch=args.fetch, log=print)
     failed = [i for i in result.inventories if i.errors]
     for s in result.skipped:
