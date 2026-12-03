@@ -115,9 +115,12 @@ _KEY_MARK = re.compile(r"[0-9+/]")
 # (curl -u "${KEY}:"). It holds no secret, whatever it points to.
 _VARREF = re.compile(r"(?:\$\{[A-Za-z_][A-Za-z0-9_.-]*\}|\$[A-Z_][A-Z0-9_]*|\{\{[^{}]{1,80}\}\}|%[A-Z_][A-Z0-9_]*%):?")
 # Shapes of generic-api-key values that are names, not keys. Each shape excludes what a generated key
-# looks like: words without any digit; a dotted path whose parts are lower-case or CamelCase words (so the
+# looks like: words without any digit, each part an identifier word (lower-case or camelCase, Capitalized
+# words of three letters or more, or ALL CAPS), so random mixed-case letters (a generated key that happens
+# to hold no digit, 0.4 % of 32-character base64 keys) never match; a dotted path whose parts are lower-case or CamelCase words (so the
 # mixed-case base64url parts of a JWT never match); a semantic or Go pseudo-version; an advisory or ticket id.
-_WORDS = re.compile(r"[A-Za-z]+(?:[._-][A-Za-z]+)*")
+_WORD = r"(?:[a-z]+(?:[A-Z][a-z]{2,})*|(?:[A-Z][a-z]{2,})+|[A-Z]+)"
+_WORDS = re.compile(rf"{_WORD}(?:[._-]{_WORD})*")
 _DOTTED = re.compile(r"(?:[a-z][a-z0-9_-]*|[A-Z][A-Za-z]*)(?:\.(?:[a-z][a-z0-9_-]*|[A-Z][A-Za-z]*)){2,}=?")
 _VERSION = re.compile(r"v?\d{1,4}\.\d{1,4}\.\d{1,6}(?:-[0-9A-Za-z.]+)*(?:\+[0-9A-Za-z.]+)?")
 _ADVISORY = re.compile(r"[A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*-\d+(?:-\d+)*")
@@ -145,7 +148,8 @@ def value_context(rule_id: str, secret: str) -> str | None:
     - `private-key` without a key body (`has_key_body`): `no-key-body`;
     - `generic-api-key`, `curl-auth-header`, `curl-auth-user` whose value only names a variable
       (`${API_KEY}`, `$TOKEN`, `{{ key }}`): `placeholder`;
-    - `generic-api-key` whose value is letter words without a digit, a dotted name (`org.example.Type`,
+    - `generic-api-key` whose value is identifier words without a digit (`property_name`, `apiKey`, `MY_KEY`;
+      random mixed-case letters keep their class), a dotted name (`org.example.Type`,
       `a.b.key=`), a version (`v1.2.3`, a Go pseudo-version) or an advisory/ticket id (`ABC-JS-FOO-123`):
       `not-a-credential`.
 

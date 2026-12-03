@@ -212,7 +212,10 @@ _PEM_FOOTER = re.compile(r"-----END[ A-Z0-9_-]{0,100}-----")
 _KEY_RUN = re.compile(r"[A-Za-z0-9+/=]{40,}")
 _KEY_MARK = re.compile(r"[0-9+/]")
 _VARREF = re.compile(r"(?:\$\{[A-Za-z_][A-Za-z0-9_.-]*\}|\$[A-Z_][A-Z0-9_]*|\{\{[^{}]{1,80}\}\}|%[A-Z_][A-Z0-9_]*%):?")
-_WORDS = re.compile(r"[A-Za-z]+(?:[._-][A-Za-z]+)*")
+# identifier words only (lower-case or camelCase, Capitalized words of 3+ letters, ALL CAPS): random
+# mixed-case letters, a generated key without a digit, never match
+_WORD = r"(?:[a-z]+(?:[A-Z][a-z]{2,})*|(?:[A-Z][a-z]{2,})+|[A-Z]+)"
+_WORDS = re.compile(rf"{_WORD}(?:[._-]{_WORD})*")
 _DOTTED = re.compile(r"(?:[a-z][a-z0-9_-]*|[A-Z][A-Za-z]*)(?:\.(?:[a-z][a-z0-9_-]*|[A-Z][A-Za-z]*)){2,}=?")
 _VERSION = re.compile(r"v?\d{1,4}\.\d{1,4}\.\d{1,6}(?:-[0-9A-Za-z.]+)*(?:\+[0-9A-Za-z.]+)?")
 _ADVISORY = re.compile(r"[A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*-\d+(?:-\d+)*")

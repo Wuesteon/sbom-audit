@@ -686,9 +686,11 @@ the path context), and the totals per class still add up to every finding.
   as line breaks). Header text in a comment or an assertion is not a key. A `generic-api-key`,
   `curl-auth-header` or `curl-auth-user` value that only names a variable (`${API_KEY}`,
   `$TOKEN`, `{{ key }}`) is class C (`placeholder`), and a `generic-api-key` value that is
-  words without a digit, a dotted name (`org.example.Type`), a version (`v1.2.3`, a Go
+  identifier words without a digit (`property_name`, `apiKey`, `MY_KEY`; each part lower-case or
+  camelCase, a Capitalized word of three letters or more, or ALL CAPS), a dotted name (`org.example.Type`), a version (`v1.2.3`, a Go
   pseudo-version) or an advisory id (`ABC-JS-FOO-123`) is class C (`not-a-credential`). Every
-  other shape keeps its class: a hex string, a UUID or a mixed-case string can be a key.
+  other shape keeps its class: a hex string, a UUID or a mixed-case string can be a key, also
+  one that holds no digit (`qZxRtWbKmNpLsVcY`).
 - *Path context* (`[context]` in `classes.toml`). A finding in a test, a fixture, an example,
   docs, vendored code, a data file or a dev setup is ranked one class lower (A to B, B to C)
   and labelled `test`, `fixture`, `example`, `docs`, `vendored`, `data` or `dev`, unless the
