@@ -19,7 +19,7 @@ Requirements: Python 3.11 or newer, git, macOS or Linux. Pick one of four ways; 
 
 ```bash
 brew install syft osv-scanner gitleaks        # or the release binaries from each project's GitHub page
-pipx install "git+https://github.com/Wuesteon/sbom-audit@sbom-audit--v1.5.0"
+pipx install "git+https://github.com/Wuesteon/sbom-audit@sbom-audit--v1.5.1"
 sbom-audit --version                          # below, read `python3 $CLI` as `sbom-audit`
 ```
 
@@ -35,7 +35,7 @@ The image carries Python, git, syft, osv-scanner and gitleaks at the versions th
 
 ```bash
 cd ~/code                                     # the folder with your git repositories
-alias sbom-audit='docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work ghcr.io/wuesteon/sbom-audit:1.5.0'
+alias sbom-audit='docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work ghcr.io/wuesteon/sbom-audit:1.5.1'
 sbom-audit --version
 sbom-audit setup
 sbom-audit run --no-fetch
@@ -66,7 +66,7 @@ To pin a version, check out a release tag (`git -C ~/sbom-audit checkout sbom-au
 
   ```yaml
   include:
-    - remote: "https://raw.githubusercontent.com/Wuesteon/sbom-audit/sbom-audit--v1.5.0/plugin/templates/gitlab-ci/sbom-audit.gitlab-ci.yml"
+    - remote: "https://raw.githubusercontent.com/Wuesteon/sbom-audit/sbom-audit--v1.5.1/plugin/templates/gitlab-ci/sbom-audit.gitlab-ci.yml"
   ```
 
   The job runs on schedules and manual pipelines only, in the container image. GitLab repositories to
