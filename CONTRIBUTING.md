@@ -125,6 +125,13 @@ these hold:
   **Closed in 1.3.1:** the CLI now starts the real git behind the shim (`gitio.use_real_git`); rerun
   2026-11-23: `assess` 1.00 with the plugin (3 of 3 runs) on the same host.
 
+Results for 1.5.2, 2026-12-04 (three runs per arm), with/without the plugin: `assess` 1.00/0.83,
+`hosts` 1.00/0.33, `incident` 1.00/0.75, `lookup` 1.00/0.44, `run` 1.00/0.07, `secrets` 0.92/0.50,
+`setup` 0.89/0.33 (mean Δ +0.51). Every case is at 0.8 or above; no exception. Below 1.00: `secrets`
+(runs that read `SECRETS.md` with a shell command, not the Read tool) and `setup` (one run whose
+"asks first" grader two of three judges rejected). The rules hash change of 1.5.2 landed while the run
+was going; it changes when a full secrets rescan happens, not any classification an eval checks.
+
 Results for 1.5.1, 2026-12-04 (three runs per arm), with/without the plugin: `assess` 1.00/0.83,
 `hosts` 1.00/0.33, `incident` 0.92/0.75, `lookup` 1.00/0.67, `run` 1.00/0.07, `secrets` 0.75/0.54,
 `setup` 1.00/0.33 (mean Δ +0.45). `secrets` was below 0.8 in this full run: two runs at 0.88 that read

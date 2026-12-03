@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.5.2 — 2026-12-04
+
+One fix in the secrets classification: a generated key that happens to hold no digit was ranked as
+harmless. Found through a test that failed in CI now and then, because it checks random keys.
+
+### Fixed
+- A `generic-api-key` value without a digit counted as words, got the context `not-a-credential` and
+  dropped to class C, whatever its letters were. A generated key holds no digit more often than one
+  would think: 0.4 % of 32-character base64 keys and 6 % of 16-character alphanumeric ones. Such a key
+  was missing from the class A/B counts, and the pre-commit guard let it through. Now only identifier
+  words are names: each part lower-case or camelCase, a Capitalized word of three letters or more, or
+  ALL CAPS (`property_name`, `apiKey`, `MY_SECRET_KEY`, `your-api-key-here`). Random mixed-case letters
+  keep their class; for 32-character base64 keys the rate drops from 0.4 % to about one in a million.
+- The patterns that set a value-shape context are now part of the secrets rules hash, so a change to
+  one of them makes the next scan a full rescan. Until now only the gitleaks rules, `classes.toml` and
+  a new plugin minor version did, and a patch release left every stored finding with its old context.
+
+### Upgrade note
+- Bump `SBOM_AUDIT_REF` (and in the GitLab template `SBOM_AUDIT_IMAGE`) to 1.5.2. The first run after
+  the upgrade rescans the secrets in full (it takes longer once). A key that 1.5.1 had dropped to class C
+  is class B again, so `STATUS.md` and `ISSUES.md` can show new class B secrets (the exit code does not
+  depend on secrets). An installed pre-commit guard is replaced with the new version on the next run, as after every
+  release.
+
+### Documentation
+- Evals, 2026-12-04 (three runs per arm): `assess`, `hosts`, `incident`, `lookup`, `run` 1.00, `secrets`
+  0.92, `setup` 0.89 with the plugin (mean Δ +0.51); no eval exception is recorded for 1.5.2. Details
+  in `CONTRIBUTING.md`.
+
 ## 1.5.1 — 2026-12-04
 
 One fix for runs on a fresh checkout, the normal case in CI: projects listed only as
