@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import json
 import os
 import shutil
@@ -99,6 +101,28 @@ class ScanTests(unittest.TestCase):
 
     def tearDown(self):
         self._tmp.cleanup()
+
+    @unittest.skipUnless(HAVE_SYFT, "syft not installed")
+    def test_scan_writes_lockfile_sha512_and_configured_creator(self):
+        digest = hashlib.sha512(b"lodash tarball").digest()
+        lock = {"name": "probe", "version": "1.0.0", "lockfileVersion": 3, "packages": {
+            "": {"name": "probe", "version": "1.0.0", "dependencies": {"lodash": "4.17.21"}},
+            "node_modules/lodash": {"version": "4.17.21", "integrity": "sha512-" + base64.b64encode(digest).decode(),
+                                    "resolved": "https://registry.npmjs.org/lodash/-/lodash-4.17.21.tgz"}}}
+        make_repo(self.root, "app", {"package.json": json.dumps({"name": "probe", "version": "1.0.0",
+                                                                 "dependencies": {"lodash": "4.17.21"}}),
+                                     "package-lock.json": json.dumps(lock)})
+        self.out.mkdir()
+        (self.out / "sbom-audit.toml").write_text(
+            '[sbom]\ncreator = "Example GmbH"\ncreator_email = "psirt@example.com"\n')
+        inv = scan.scan(config.load(self.out), only=None, fetch=False).inventories[0]
+        doc = json.loads((self.out / inv.sbom_path).read_text())
+        lodash = next(e for e in doc["components"] if e.get("name") == "lodash")
+        self.assertEqual(lodash["hashes"], [{"alg": "SHA-512", "content": digest.hex()}])
+        self.assertEqual(lodash["externalReferences"][0]["type"], "distribution")
+        self.assertEqual(doc["metadata"]["manufacturer"],
+                         {"name": "Example GmbH", "contact": [{"email": "psirt@example.com"}]})
+        self.assertEqual((inv.sbom_quality["sha512"], inv.sbom_quality["creator_contact"]), (1, True))
 
     @unittest.skipUnless(HAVE_SYFT, "syft not installed")
     def test_scan_writes_sbom_per_branch(self):

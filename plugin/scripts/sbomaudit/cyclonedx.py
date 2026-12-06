@@ -240,6 +240,36 @@ def set_subject(bom: dict, name: str, purl: str, version: str) -> str:
     return ref
 
 
+def _spec_tuple(value) -> tuple[int, ...] | None:
+    try:
+        return tuple(int(x) for x in str(value).split("."))
+    except ValueError:
+        return None
+
+
+def set_creator(bom: dict, opts) -> None:
+    """Name the organisation that created this SBOM, with its email and/or URL (`[sbom]` in the config;
+    BSI TR-03183-2 2.1.0, 5.2.1). CycloneDX 1.6 and later: `metadata.manufacturer`, "the organization that
+    created the BOM". 1.5 and earlier have no such field: `metadata.authors`, which holds a name and an email
+    but no URL. Nothing changes when `[sbom]` is not configured."""
+    if not getattr(opts, "configured", False):
+        return
+    meta = bom.setdefault("metadata", {})
+    spec = _spec_tuple(bom.get("specVersion"))
+    if spec is not None and spec < (1, 6):
+        author = {"name": opts.creator}
+        if opts.email:
+            author["email"] = opts.email
+        meta["authors"] = [author]
+        return
+    maker: dict = {"name": opts.creator}
+    if opts.url:
+        maker["url"] = [opts.url]
+    if opts.email:
+        maker["contact"] = [{"email": opts.email}]
+    meta["manufacturer"] = maker
+
+
 def set_package_source(bom: dict, src: dict) -> None:
     """Record an imported build SBOM in `metadata.properties` (`sbom-audit:package_source:<key>`)."""
     props = bom.setdefault("metadata", {}).setdefault("properties", [])

@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import config, cyclonedx, gaps, gitio, matching, pomresolve, preflight, readers, sbomimport, sbomquality, syft
+from . import (config, cyclonedx, gaps, gitio, lockhash, matching, pomresolve, preflight, readers, sbomimport,
+               sbomquality, syft)
 from .config import Config, Project
 from .errors import ToolError
 from .model import BranchInventory, Component
@@ -220,6 +221,7 @@ def scan_branch(cfg: Config, project: Project, branch: str, release: dict | None
             inv.errors.append(f"syft: {exc}")
             bom, packages = cyclonedx.empty_bom(), []
         pomresolve.resolve_managed(src, bom, packages)   # Maven versions managed by poms in the same repo
+        lockhash.add(bom, src)                           # npm/pnpm/Yarn 1 lockfile SHA-512 (Syft writes none)
         own_names = readers.self_packages(src)
         direct = readers.direct_deps(src, project.ignore)
         dev_only = readers.dev_only_deps(src, project.ignore)
@@ -271,6 +273,7 @@ def scan_branch(cfg: Config, project: Project, branch: str, release: dict | None
     if inv.package_source:
         cyclonedx.set_package_source(bom, inv.package_source)
 
+    cyclonedx.set_creator(bom, cfg.sbom)           # [sbom] creator with email/URL; nothing when unset
     path = sbom_path(cfg.out, project.name, branch)
     cyclonedx.write(bom, path)
     inv.sbom_path = path.relative_to(cfg.out).as_posix()

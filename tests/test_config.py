@@ -109,6 +109,35 @@ class ConfigTests(unittest.TestCase):
     def load_with(self, text):
         return config.load(self._write_toml(text))
 
+    def test_sbom_creator_defaults_off(self):
+        cfg = config.load(self.tmp / "security")
+        self.assertFalse(cfg.sbom.configured)
+        self.assertEqual((cfg.sbom.creator, cfg.sbom.email, cfg.sbom.url), (None, None, None))
+
+    def test_sbom_creator_keys(self):
+        cfg = self.load_with('[sbom]\ncreator = " Example GmbH "\ncreator_email = "psirt@example.com"\n'
+                             'creator_url = "https://example.com"\n')
+        self.assertTrue(cfg.sbom.configured)
+        self.assertEqual((cfg.sbom.creator, cfg.sbom.email, cfg.sbom.url),
+                         ("Example GmbH", "psirt@example.com", "https://example.com"))
+        only_url = self.load_with('[sbom]\ncreator = "Example GmbH"\ncreator_url = "https://example.com/sbom"\n')
+        self.assertEqual((only_url.sbom.email, only_url.sbom.url), (None, "https://example.com/sbom"))
+
+    def test_sbom_creator_refusals(self):
+        for text, part in (
+                ('creator_email = "a@example.com"', "[sbom] creator is required"),
+                ('creator = "Example GmbH"', "creator_email or creator_url"),
+                ('creator = ""\ncreator_url = "https://example.com"', "[sbom] creator"),
+                ('creator = "X"\ncreator_email = "not an email"', "[sbom] creator_email"),
+                ('creator = "X"\ncreator_email = "a@b@example.com"', "[sbom] creator_email"),
+                ('creator = "X"\ncreator_url = "ftp://example.com"', "[sbom] creator_url"),
+                ('creator = "X"\ncreator_url = "https://user:pw@example.com"', "[sbom] creator_url"),
+                ('creator = "X"\ncreator_url = "https://example.com"\nauthor = "Y"', "unknown key author")):
+            with self.subTest(text), self.assertRaises(ConfigError) as ctx:
+                self.load_with(f"[sbom]\n{text}\n")
+            self.assertIn(part, str(ctx.exception))
+            self.assertNotIn("pw@", str(ctx.exception))
+
     def test_epss_defaults(self):
         cfg = config.load(self.tmp / "security")
         self.assertEqual((cfg.epss.enabled, cfg.epss.promote_at), (True, 0.10))

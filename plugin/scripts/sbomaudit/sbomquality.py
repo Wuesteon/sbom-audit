@@ -236,6 +236,12 @@ def _check_metadata(data: dict, findings: _Findings, refs: dict, cov: dict) -> d
                                              for a in _list(meta.get("authors")))
                          or _has_party(meta.get("manufacturer")) or _has_party(meta.get("manufacture"))
                          or _has_party(meta.get("supplier")))
+    # BSI TR-03183-2 5.2.1: the creator of the SBOM with an email or URL. CycloneDX 1.6+: metadata.manufacturer
+    # ("the organization that created the BOM"; `manufacture` is the component's maker); 1.5: metadata.authors.
+    maker = _obj(meta.get("manufacturer"))
+    cov["creator_contact"] = bool(any(_str(u) for u in _list(maker.get("url")))
+                                  or any(_str(_obj(p).get("email")) for p in _list(maker.get("contact")))
+                                  or any(_str(_obj(a).get("email")) for a in _list(meta.get("authors"))))
     subject = meta.get("component")
     if subject is None:
         findings.add("warning", "subject-missing", "no `metadata.component` names what this SBOM describes")
@@ -316,8 +322,8 @@ def _check_dependencies(data: dict, findings: _Findings, refs: dict, cov: dict) 
 
 def _coverage() -> dict:
     return {"components": 0, "files": 0, **{k: 0 for k in FIELDS}, "sha512": 0, "graph": False,
-            "compositions": False, "timestamp": False, "tools": False, "author": False, "subject": False,
-            "_refs": []}
+            "compositions": False, "timestamp": False, "tools": False, "author": False, "creator_contact": False,
+            "subject": False, "_refs": []}
 
 
 def check(data) -> dict:
@@ -391,7 +397,7 @@ def summary(result: dict) -> dict:
             "warnings": sum(f["count"] for f in result["findings"] if f["level"] == "warning"),
             "error_codes": [f["code"] for f in errors],
             **{k: cov[k] for k in ("components", "files", *FIELDS, "sha512", "graph", "compositions",
-                                   "timestamp", "tools", "author", "subject")}}
+                                   "timestamp", "tools", "author", "creator_contact", "subject")}}
 
 
 def share(part: int, whole: int) -> str:
@@ -413,7 +419,8 @@ def coverage_text(s: dict) -> str:
     head = f"{n} component entries" + (f" (+{s['files']} files)" if s.get("files") else "")
     flags = ", ".join(f"{label} {'yes' if s.get(key) else 'no'}"
                       for key, label in (("graph", "dependency graph"), ("timestamp", "timestamp"),
-                                         ("author", "author/tool"), ("subject", "subject with version")))
+                                         ("author", "author/tool"), ("creator_contact", "creator contact"),
+                                         ("subject", "subject with version")))
     return f"{head}: {', '.join(parts)}; {flags}"
 
 
@@ -495,7 +502,7 @@ def render(name: str, result: dict) -> list[str]:
         L.append(f"    {'SHA-512':<10} {cov['sha512']:>7}  {share(cov['sha512'], n):>5}")
         for key, label in (("graph", "dependency graph"), ("compositions", "completeness (compositions)"),
                            ("timestamp", "timestamp"), ("tools", "tool named"), ("author", "author or tool"),
-                           ("subject", "subject named with version")):
+                           ("creator_contact", "creator with email or URL"), ("subject", "subject named with version")):
             L.append(f"    {label:<28} {'yes' if cov[key] else 'no'}")
     return L
 

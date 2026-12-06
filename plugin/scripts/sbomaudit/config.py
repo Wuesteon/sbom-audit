@@ -120,6 +120,19 @@ class NvdOpts:
     include_guessed: bool = False
 
 
+@dataclass
+class SbomOpts:
+    """[sbom]: who the written SBOMs name as their creator (BSI TR-03183-2 2.1.0, 5.2.1: the creator of the
+    SBOM with an email address or URL). Off when the table is absent: the SBOM then names only the tools."""
+    creator: str | None = None
+    email: str | None = None
+    url: str | None = None
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.creator and (self.email or self.url))
+
+
 DEFAULT_HOST_KEY = "~/.ssh/sbom-audit_ed25519"
 _HOST_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")   # the same rule as hosts.store.check_host
 
@@ -164,6 +177,7 @@ class Config:
     report: ReportOpts = field(default_factory=ReportOpts)
     epss: EpssOpts = field(default_factory=EpssOpts)
     nvd: NvdOpts = field(default_factory=NvdOpts)
+    sbom: SbomOpts = field(default_factory=SbomOpts)
     releases: ReleasesOpts | None = None  # [releases]: the portfolio default, off when absent
     digest: str | None = None  # sha256 of the sbom-audit.toml bytes `load` read; None: no file was read
 
@@ -415,6 +429,44 @@ def _nvd(data) -> NvdOpts:
                    include_guessed=_bool(data.get("include_guessed", False), "[nvd] include_guessed"))
 
 
+SBOM_KEYS = ("creator", "creator_email", "creator_url")
+_EMAIL_RE = re.compile(r"[^@\s<>\"',;]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+")
+
+
+def _sbom(data) -> SbomOpts:
+    if not isinstance(data, dict):
+        raise ConfigError("[sbom] must be a table")
+    if not data:
+        return SbomOpts()
+    unknown = sorted(set(data) - set(SBOM_KEYS))
+    if unknown:
+        raise ConfigError(f"[sbom]: unknown key {unknown[0]} (known: {', '.join(SBOM_KEYS)})")
+    if "creator" not in data:
+        raise ConfigError("[sbom] creator is required: the organisation that creates the SBOMs")
+    creator = _str(data["creator"], "[sbom] creator").strip()
+    if len(creator) > 200 or not creator.isprintable():
+        raise ConfigError("[sbom] creator must be one line of at most 200 characters")
+    email = url = None
+    if "creator_email" in data:
+        email = _str(data["creator_email"], "[sbom] creator_email").strip()
+        if len(email) > 254 or not _EMAIL_RE.fullmatch(email):
+            raise ConfigError("[sbom] creator_email must be one email address (psirt@example.com)")
+    if "creator_url" in data:
+        url = _str(data["creator_url"], "[sbom] creator_url").strip()
+        try:
+            parts = urlsplit(url)
+            host = parts.hostname
+        except ValueError:
+            parts, host = None, None
+        if (parts is None or parts.scheme not in ("http", "https") or not host or "@" in parts.netloc
+                or len(url) > 2048 or not url.isprintable() or " " in url):
+            raise ConfigError("[sbom] creator_url must be an http(s) URL without user name or password")
+    if not (email or url):
+        raise ConfigError("[sbom] needs creator_email or creator_url: BSI TR-03183-2 asks for a way to reach "
+                          "the SBOM's creator")
+    return SbomOpts(creator=creator, email=email, url=url)
+
+
 RELEASES_KEYS = ("tags", "keep", "support_months", "support_until", "prereleases")
 
 
@@ -538,6 +590,7 @@ def load(out: Path, root: Path | None = None, env: Mapping[str, str] | None = No
         report=_report(data.get("report", {})),
         epss=_epss(data.get("epss", {})),
         nvd=_nvd(data.get("nvd", {})),
+        sbom=_sbom(data.get("sbom", {})),
         releases=releases,
         digest=digest,
     )

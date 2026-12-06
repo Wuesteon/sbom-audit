@@ -435,5 +435,75 @@ class OwnSbomTests(unittest.TestCase):
         self.assertIn("| app | main | yes |", text)
 
 
+
+class CreatorTests(unittest.TestCase):
+    """`[sbom] creator`: the organisation that created the SBOM, with an email or URL (BSI TR-03183-2 5.2.1)."""
+
+    def opts(self, email="psirt@example.com", url="https://example.com"):
+        return config.SbomOpts(creator="Example GmbH", email=email, url=url)
+
+    def test_spec_16_and_later_use_metadata_manufacturer(self):
+        for spec in ("1.6", "1.7"):
+            doc = good()
+            doc["specVersion"] = spec
+            cyclonedx.set_creator(doc, self.opts())
+            self.assertEqual(doc["metadata"]["manufacturer"], {
+                "name": "Example GmbH", "url": ["https://example.com"], "contact": [{"email": "psirt@example.com"}]})
+            self.assertTrue(sbomquality.check(doc)["coverage"]["creator_contact"])
+            self.assertTrue(sbomquality.check(doc)["valid"])
+
+    def test_url_only_and_email_only(self):
+        doc = good()
+        cyclonedx.set_creator(doc, self.opts(email=None))
+        self.assertEqual(doc["metadata"]["manufacturer"], {"name": "Example GmbH", "url": ["https://example.com"]})
+        doc = good()
+        cyclonedx.set_creator(doc, self.opts(url=None))
+        self.assertEqual(doc["metadata"]["manufacturer"],
+                         {"name": "Example GmbH", "contact": [{"email": "psirt@example.com"}]})
+
+    def test_spec_15_uses_metadata_authors(self):
+        doc = good()
+        doc["specVersion"] = "1.5"
+        cyclonedx.set_creator(doc, self.opts())
+        self.assertNotIn("manufacturer", doc["metadata"])
+        self.assertEqual(doc["metadata"]["authors"], [{"name": "Example GmbH", "email": "psirt@example.com"}])
+        self.assertTrue(sbomquality.check(doc)["coverage"]["creator_contact"])
+
+    def test_not_configured_changes_nothing(self):
+        doc = good()
+        before = copy.deepcopy(doc)
+        cyclonedx.set_creator(doc, config.SbomOpts())
+        self.assertEqual(doc, before)
+
+    def test_creator_contact_flag(self):
+        cov = sbomquality.check(good())["coverage"]
+        self.assertTrue(cov["author"])                  # a tool is named
+        self.assertFalse(cov["creator_contact"])        # but no one to contact
+        for meta in ({"manufacturer": {"name": "X"}},
+                     {"authors": [{"name": "X"}]},
+                     {"manufacture": {"url": ["https://example.com"]}},   # the component's maker, not the SBOM's
+                     {"supplier": {"contact": [{"email": "a@example.com"}]}}):
+            doc = good()
+            doc["metadata"].update(meta)
+            with self.subTest(meta):
+                self.assertFalse(sbomquality.check(doc)["coverage"]["creator_contact"])
+        for meta in ({"manufacturer": {"name": "X", "url": ["https://example.com"]}},
+                     {"manufacturer": {"contact": [{"email": "a@example.com"}]}},
+                     {"authors": [{"name": "X", "email": "a@example.com"}]}):
+            doc = good()
+            doc["metadata"].update(meta)
+            with self.subTest(meta):
+                self.assertTrue(sbomquality.check(doc)["coverage"]["creator_contact"])
+
+    def test_shown_in_summary_text_and_render(self):
+        doc = good()
+        cyclonedx.set_creator(doc, self.opts())
+        s = sbomquality.summary(sbomquality.check(doc))
+        self.assertTrue(s["creator_contact"])
+        self.assertIn("creator contact yes", sbomquality.coverage_text(s))
+        self.assertIn("creator with email or URL", "\n".join(sbomquality.render("x", sbomquality.check(doc))))
+        self.assertIn("creator contact no", sbomquality.coverage_text(sbomquality.summary(sbomquality.check(good()))))
+
+
 if __name__ == "__main__":
     unittest.main()

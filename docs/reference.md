@@ -75,6 +75,11 @@ api_key_env = "OPENROUTER_API_KEY"    # the NAME of the variable that holds the 
 organisation = "Example AG"           # shown in the title; omitted when absent
 language = "en"                       # or "de": REPORT.html and the cra init templates only
 
+[sbom]                                # optional: who the written SBOMs name as their creator
+creator = "Example AG"
+creator_email = "psirt@example.com"   # an email, a URL or both; at least one
+creator_url = "https://example.com/security"
+
 [projects."shop-web"]
 production = true                     # moves the project up the triage order
 github = "owner/repo"                 # when the remote does not name the GitHub repository
@@ -84,6 +89,15 @@ ignore = ["build/"]
 
 Release scanning (`[releases]`, off by default) is described in
 [Releases](#releases-an-sbom-per-released-version).
+
+`[sbom]` names the organisation that creates the SBOMs, with an email address, a URL or both; BSI
+TR-03183-2 asks for the creator of an SBOM with one of them (5.2.1). Every SBOM the run writes then
+carries it in `metadata.manufacturer` ("the organization that created the BOM" in CycloneDX 1.6 and
+later), or in `metadata.authors` for a CycloneDX 1.5 or older document, which holds a name and an email
+but no URL. Without the table the SBOMs name only the generating tools, Syft and sbom-audit. `creator`
+is required once the table is there, the email must be one address, the URL plain http(s) without a
+user name or password, and an unknown key is refused. The value goes into every SBOM and into
+anything published from them, so use a role address (a PSIRT or security mailbox), not a person's.
 
 **2. Run.** `/sbom-audit:run` builds one CycloneDX SBOM per project and branch with Syft,
 runs osv-scanner against them, marks CISA KEV entries, adds FIRST's EPSS score to every CVE
@@ -1714,6 +1728,17 @@ when it is there and non-empty; nothing is inferred and nothing is filled in. Th
 supplier, licence or hash a source does not state, so a low share is the honest result for most
 repository scans: lockfiles carry versions and purls, rarely licences or suppliers.
 
+Hashes are the exception for npm packages. npm (`package-lock.json`, `npm-shrinkwrap.json`), pnpm
+(`pnpm-lock.yaml`) and Yarn 1 (`yarn.lock`) lockfiles state an `integrity` value per package, the
+SHA-512 of the package tarball the registry served, which Syft 1.56 does not copy into the SBOM. The scan
+writes that value, as hex, in the component's `hashes`, and, when the lockfile names the tarball URL, also
+on a `distribution` external reference with that URL. It is taken from the lockfile Syft listed the
+package from, matched by name and version; nothing is computed or downloaded. A package gets no hash when
+its lockfile states none (an old `sha1-` value, a git, file or workspace dependency, an entry without
+`integrity`), when two lockfiles or two entries disagree, and for Yarn 2 and later, whose `checksum` is
+not read. A URL is written only when it is plain http(s) without user name, password or query. pnpm
+lockfiles name no URL for registry packages, so those get the hash without the external reference.
+
 | Column | Counts a component when it has |
 |---|---|
 | Version | a non-empty `version` |
@@ -1725,8 +1750,10 @@ repository scans: lockfiles carry versions and purls, rarely licences or supplie
 | In graph | a `dependencies` row naming it, as `ref` or in `dependsOn` |
 
 Document-level flags: dependency graph present, `compositions` present, timestamp, tool named,
-author or tool (tools, `metadata.authors`, `manufacturer`, `manufacture` or `supplier`), subject named
-with a version (`metadata.component`).
+author or tool (tools, `metadata.authors`, `manufacturer`, `manufacture` or `supplier`), creator with
+email or URL (`metadata.manufacturer` with a `url` or a contact email, or `metadata.authors` with an
+email; `[sbom]` above writes it), subject named with a version (`metadata.component`). In
+`inventory.json` the creator flag is `creator_contact`.
 
 **Where it shows.** `sbom_quality` on each inventory entry in `inventory.json` (the counts above), the
 "SBOM quality" table in `INVENTORY.md`, and the SBOM row of `cra check` (see the table under Cyber
@@ -1747,14 +1774,15 @@ dates read are under [Sources](#sources).
 | purl, Identifier | Other Unique Identifiers | Other unique identifiers, CPE or purl (5.2.4, additional) | |
 | Supplier | Supplier Name | not the same field: the TR's "Component creator" (5.2.2, required) is the manufacturer, with an email or URL, and the TR keeps creator and supplier apart | whether the party is the creator; whether an email or URL is given |
 | Licence | not a minimum element ("License Information" is listed as a recommended field) | Distribution licences (5.2.2, required) | the SPDX expression rules and the "concluded" acknowledgement the TR asks for |
-| Hash, SHA-512 | not a minimum element ("Hash of the Component" is recommended) | Hash value of the deployable component, SHA-512 (5.2.2, required) | whether the hash is of the deployable form, and where it sits (the TR names the distribution external reference) |
+| Hash, SHA-512 | not a minimum element ("Hash of the Component" is recommended) | Hash value of the deployable component, SHA-512 (5.2.2, required) | whether the hash is of the deployable form, and where it sits (the TR names the distribution external reference); for npm packages the scan writes the lockfile's SHA-512 of the registry tarball, on the distribution reference when the lockfile names its URL |
 | In graph, dependency graph, compositions | Dependency Relationship; NTIA asks at least for all top-level dependencies and for gaps to be stated ("known unknowns") | Dependencies on other components, with completeness indicated (5.2.2, required); recursive resolution as set out in 5.1 | whether the graph is complete or deep enough; `compositions` is only noted as present |
-| Author or tool | Author of SBOM Data | Creator of the SBOM, with an email or URL (5.2.1, required) | whether a contact is given |
+| Author or tool; creator with email or URL | Author of SBOM Data | Creator of the SBOM, with an email or URL (5.2.1, required) | whether the party named is the one responsible for the SBOM; with `[sbom]` set, the plugin names whom you configure |
 | Timestamp | Timestamp | Timestamp (5.2.1, required) | |
 
 Not counted at all: the TR's filename and executable, archive and structured properties of a component
 (5.2.2), the SBOM-URI (5.2.3), source code and deployable-form URIs (5.2.4), and the TR's format floor
-(CycloneDX 1.6 or SPDX 3.0.1 or higher, section 4; the plugin writes the CycloneDX version Syft writes, 1.7 when Syft fails).
+(CycloneDX 1.6 or SPDX 3.0.1 or higher, section 4; the plugin writes the CycloneDX version Syft writes,
+1.7 with Syft 1.56, and 1.7 when Syft fails; `sbom check` shows the version as `spec`).
 NTIA's practices (frequency, delivery, access control) are outside a file check.
 
 ## Limitations
